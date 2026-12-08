@@ -358,16 +358,6 @@ fn read_patch(patch: Table) -> mlua::Result<Patch> {
 mod tests {
     use super::*;
 
-    fn input() -> Input {
-        Input {
-            exchange_id: Some(1),
-            url: "http://localhost/".into(),
-            surface: None,
-            message: None,
-            exchange: None,
-        }
-    }
-
     #[test]
     fn sandbox_lacks_ambient_bindings() {
         assert!(
