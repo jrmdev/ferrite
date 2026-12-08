@@ -14,11 +14,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            executable: ferrite
+            artifact: target/release/ferrite
           - os: windows-latest
-            executable: ferrite.exe
+            artifact: target/x86_64-pc-windows-msvc/release/ferrite.exe
           - os: macos-latest
-            executable: ferrite
+            artifact: target/release/ferrite
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -33,10 +33,16 @@ jobs:
       - run: cargo test --locked --all-targets
       - run: cargo test --locked --no-default-features --all-targets
       - run: cargo build --release --locked
+        if: runner.os != 'Windows'
+      - name: Build portable Windows release
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
       - uses: actions/upload-artifact@v4
         with:
           name: ferrite-${{ runner.os }}
-          path: target/release/${{ matrix.executable }}
+          path: ${{ matrix.artifact }}
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')

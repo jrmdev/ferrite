@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const CAPACITY: usize = 500;
+pub(super) const CAPACITY: usize = 500;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Level {

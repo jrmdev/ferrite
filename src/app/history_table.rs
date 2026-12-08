@@ -1,10 +1,12 @@
 use super::history_viewport::HistoryViewport;
 use super::{
-    EntryAction, entry_menu, history_selection::HistorySelection, table_row_pressed, timestamp,
+    EntryAction, entry_menu, exchange_menu, history_selection::HistorySelection, table_row_pressed,
+    timestamp,
 };
 use crate::display_timezone::DisplayTimezone;
 use crate::history::{Annotation, short_content_type};
-use crate::model::Exchange;
+use crate::model::{Exchange, Scope};
+use crate::plugins::{Manager, MenuContext, Surface};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 use std::{borrow::Borrow, cmp::Ordering, collections::BTreeMap};
@@ -165,6 +167,7 @@ pub(super) struct TableView<'a> {
     pub intruder: bool,
     pub timezone: DisplayTimezone,
     pub annotations: &'a BTreeMap<u64, Annotation>,
+    pub plugins: Option<(&'a Manager, &'a Scope)>,
 }
 
 pub(super) fn show(
@@ -180,6 +183,7 @@ pub(super) fn show(
         intruder,
         timezone,
         annotations,
+        plugins,
     } = view;
     let mut action = None;
     let original_sort = *sort;
@@ -330,8 +334,14 @@ pub(super) fn show(
                         selection.click(flow.id, visible, modifiers.command || modifiers.ctrl,
                             modifiers.shift, button == egui::PointerButton::Secondary);
                     }
-                    if let Some(value) = entry_menu(&response, true) {
-                        let ids = if matches!(value, EntryAction::Intruder | EntryAction::CopyUrl
+                    let menu = if let Some((manager, scope)) = plugins {
+                        let items = || MenuContext { manager, scope, surface: Surface::HistoryRow, flow }.actions();
+                        exchange_menu(&response, true, Some("Delete"), None, Some(&items))
+                    } else {
+                        entry_menu(&response, true)
+                    };
+                    if let Some(value) = menu {
+                        let ids = if matches!(value, EntryAction::Plugin(_) | EntryAction::Intruder | EntryAction::CopyUrl
                             | EntryAction::CopyCurl | EntryAction::CopyPython | EntryAction::CopyPowerShell | EntryAction::CopyMessage(_)
                             | EntryAction::Comparer(..) | EntryAction::Decoder(_)) { vec![flow.id] }
                             else { visible.iter().filter(|id| selection.ids.contains(id)).copied().collect() };
@@ -449,6 +459,7 @@ mod tests {
                                 intruder: false,
                                 timezone: DisplayTimezone::Utc,
                                 annotations: &BTreeMap::new(),
+                                plugins: None,
                             },
                         );
                     });
@@ -579,6 +590,7 @@ mod tests {
                                     intruder: false,
                                     timezone: DisplayTimezone::Utc,
                                     annotations: &BTreeMap::new(),
+                                    plugins: None,
                                 },
                             );
                         });
@@ -642,6 +654,8 @@ mod tests {
             method: "GET".into(),
             request: vec![],
             error: None,
+            request_auto_modified: false,
+            response_auto_modified: false,
             omitted_response_body_bytes: None,
             streamed_response: None,
             note: String::new(),

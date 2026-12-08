@@ -8,6 +8,7 @@ use std::{
 };
 struct Args {
     headless: bool,
+    enable_plugins: bool,
     project: Option<PathBuf>,
     listen: Option<String>,
     transparent: bool,
@@ -17,6 +18,7 @@ struct Args {
 fn args() -> Result<Args> {
     let mut a = Args {
         headless: false,
+        enable_plugins: false,
         project: None,
         listen: None,
         transparent: false,
@@ -27,6 +29,7 @@ fn args() -> Result<Args> {
     while let Some(flag) = it.next() {
         match flag.as_str() {
             "--headless" => a.headless = true,
+            "--enable-plugins" => a.enable_plugins = true,
             "--project" => a.project = Some(it.next().context("--project requires a path")?.into()),
             "--listen" => a.listen = Some(it.next().context("--listen requires IP:port")?),
             "--transparent" => a.transparent = true,
@@ -47,6 +50,10 @@ fn args() -> Result<Args> {
             _ => anyhow::bail!("Unknown argument {flag}; use --help"),
         }
     }
+    anyhow::ensure!(
+        !a.enable_plugins || a.headless,
+        "--enable-plugins requires --headless"
+    );
     Ok(a)
 }
 
@@ -86,6 +93,7 @@ const HELP: &str = "Usage: ferrite [OPTIONS]
 
 Options:
   --headless           Run the proxy without a window; interception is disabled
+  --enable-plugins     Run approved HTTP plugins in headless proxy mode
   --project FILE       Open a project file (default: temporary in-memory project)
   --listen IP:PORT     Set the proxy listener address
   --transparent        Enable transparent (invisible) proxy mode
@@ -228,6 +236,9 @@ fn mcp_main(mut it: impl Iterator<Item = String>) -> Result<()> {
 
 fn main() -> Result<()> {
     let mut raw = std::env::args().skip(1).peekable();
+    if raw.peek().is_some_and(|arg| arg == "--plugin-worker") {
+        return ferrite::plugins::worker_main();
+    }
     if raw.peek().map(String::as_str) == Some("mcp") {
         raw.next();
         return mcp_main(raw);
@@ -257,19 +268,52 @@ fn main() -> Result<()> {
     }
     let runtime = Arc::new(tokio::runtime::Runtime::new()?);
     if args.headless {
+        attach_parent_console();
         runtime.block_on(async {
+            let plugins = if args.enable_plugins {
+                let plugins = ferrite::plugins::Manager::open(
+                    ferrite::preferences::config_dir()?.join("plugins.json"),
+                    std::env::current_exe()?,
+                );
+                plugins.restore().await;
+                engine.set_plugins(plugins.clone());
+                for message in plugins.take_diagnostics() {
+                    eprintln!("Plugin: {message}");
+                }
+                Some(plugins)
+            } else {
+                None
+            };
             let listener = engine.start().await?;
             println!(
                 "Ferrite proxy listening on {}. Interception disabled. Ctrl-C to stop.",
                 listener.address
             );
-            tokio::signal::ctrl_c().await?;
+            let signal = tokio::signal::ctrl_c();
+            tokio::pin!(signal);
+            let mut diagnostics = tokio::time::interval(std::time::Duration::from_millis(500));
+            loop {
+                tokio::select! {
+                    result = &mut signal => { result?; break; }
+                    _ = diagnostics.tick(), if plugins.is_some() => {
+                        for message in plugins.as_ref().unwrap().take_diagnostics() {
+                            eprintln!("Plugin: {message}");
+                        }
+                    }
+                }
+            }
             listener.stop().await;
             Ok::<_, anyhow::Error>(())
         })?;
     } else {
         #[cfg(feature = "gui")]
         {
+            let plugins = ferrite::plugins::Manager::open(
+                ferrite::preferences::config_dir()?.join("plugins.json"),
+                std::env::current_exe()?,
+            );
+            engine.set_plugins(plugins.clone());
+            runtime.spawn(async move { plugins.restore().await });
             let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/ferrite.png"))
                 .context("Decode application icon")?;
             let options = eframe::NativeOptions {

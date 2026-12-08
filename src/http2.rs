@@ -2,7 +2,7 @@
 use crate::{
     http::Message,
     model::{Destination, Settings},
-    transport::Stream,
+    transport::{Sent, Stream},
 };
 use anyhow::{Context, Result, ensure};
 use bytes::Bytes;
@@ -195,6 +195,16 @@ pub(crate) async fn open_response(
     request: &Message,
     settings: &Settings,
 ) -> Result<(Message, IncomingBody)> {
+    open_response_with_notification(stream, dest, request, settings, None).await
+}
+
+pub(crate) async fn open_response_with_notification(
+    stream: Stream,
+    dest: &Destination,
+    request: &Message,
+    settings: &Settings,
+    sent: Option<Sent>,
+) -> Result<(Message, IncomingBody)> {
     let (client, connection) = h2::client::Builder::new()
         .enable_push(false)
         .max_header_list_size(settings.max_message_bytes.min(65536) as u32)
@@ -207,11 +217,18 @@ pub(crate) async fn open_response(
     let (mut response, body) =
         client.send_request(request_head(request, dest)?, request.body.is_empty())?;
     let mut upload = if request.body.is_empty() {
+        if let Some(sent) = sent {
+            sent();
+        }
         None
     } else {
         let data = request.body.clone();
         Some(AbortOnDrop(tokio::spawn(async move {
-            send_body(body, &data).await
+            send_body(body, &data).await?;
+            if let Some(sent) = sent {
+                sent();
+            }
+            Ok(())
         })))
     };
     let response = if let Some(task) = &mut upload {
@@ -240,4 +257,84 @@ pub(crate) async fn open_response(
             _driver: driver,
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use tokio::sync::oneshot;
+    use tokio::time::timeout;
+
+    #[tokio::test]
+    async fn request_notification_waits_for_upload_after_an_early_h2_response() {
+        let (client, server) = tokio::io::duplex(32 * 1024);
+        let (read_upload, unblock) = oneshot::channel();
+        let (all_data, received) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            let mut connection = h2::server::Builder::new()
+                .initial_window_size(1024)
+                .handshake::<_, Bytes>(server)
+                .await
+                .unwrap();
+            let (request, mut sender) = connection.accept().await.unwrap().unwrap();
+            let application = tokio::spawn(async move {
+                sender.send_response(Response::new(()), true).unwrap();
+                unblock.await.unwrap();
+                assert_eq!(
+                    receive_body(request.into_body(), 256 * 1024).await.unwrap(),
+                    vec![7; 128 * 1024]
+                );
+                all_data.send(()).unwrap();
+            });
+            while connection.accept().await.is_some() {}
+            application.await.unwrap();
+        });
+
+        let dest = Destination::from_url("http://localhost").unwrap();
+        let request = Message {
+            start: "POST / HTTP/2".into(),
+            headers: vec![],
+            body: vec![7; 128 * 1024],
+        };
+        let (sent, mut completion) = oneshot::channel();
+        let (head, mut body) = timeout(
+            Duration::from_secs(5),
+            open_response_with_notification(
+                Box::new(client),
+                &dest,
+                &request,
+                &Settings::default(),
+                Some(Box::new(move || {
+                    let _ = sent.send(());
+                })),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(head.status(), 200);
+        assert!(matches!(
+            completion.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        read_upload.send(()).unwrap();
+        timeout(Duration::from_secs(5), body.finish_upload())
+            .await
+            .unwrap()
+            .unwrap();
+        timeout(Duration::from_secs(5), completion)
+            .await
+            .unwrap()
+            .unwrap();
+        timeout(Duration::from_secs(5), received)
+            .await
+            .unwrap()
+            .unwrap();
+        drop(body);
+        timeout(Duration::from_secs(5), server)
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }

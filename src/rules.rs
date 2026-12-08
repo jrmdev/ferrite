@@ -4,8 +4,10 @@ use crate::{
 };
 use anyhow::Result;
 
-pub fn apply(msg: &mut Message, rules: &[ReplaceRule], response: bool) -> Result<()> {
-    let mut body_changed = false;
+/// Apply the enabled rules in order and report whether the resulting message changed.
+pub fn apply(msg: &mut Message, rules: &[ReplaceRule], response: bool) -> Result<bool> {
+    let mut original_headers = None;
+    let mut original_body = None;
     for r in rules.iter().filter(|r| r.enabled) {
         let header = matches!(
             r.target,
@@ -22,7 +24,9 @@ pub fn apply(msg: &mut Message, rules: &[ReplaceRule], response: bool) -> Result
         if header {
             if r.pattern.is_empty() {
                 if !r.replacement.is_empty() {
-                    msg.headers.push(parse_header(&r.replacement)?);
+                    let header = parse_header(&r.replacement)?;
+                    original_headers.get_or_insert_with(|| msg.headers.clone());
+                    msg.headers.push(header);
                 }
                 continue;
             }
@@ -34,17 +38,25 @@ pub fn apply(msg: &mut Message, rules: &[ReplaceRule], response: bool) -> Result
                     out.push(parse_header(std::str::from_utf8(&value)?)?);
                 }
             }
-            msg.headers = out;
+            if out != msg.headers {
+                original_headers.get_or_insert(std::mem::replace(&mut msg.headers, out));
+            }
         } else {
             let body = replace(&msg.body, r)?;
-            body_changed |= body != msg.body;
-            msg.body = body;
+            if body != msg.body {
+                original_body.get_or_insert(std::mem::replace(&mut msg.body, body));
+            }
         }
     }
-    if body_changed {
+    if let Some(original_body) = original_body {
+        if msg.body != original_body {
+            msg.normalize_length();
+            return Ok(true);
+        }
+        original_headers.get_or_insert_with(|| msg.headers.clone());
         msg.normalize_length();
     }
-    Ok(())
+    Ok(original_headers.is_some_and(|headers| msg.headers != headers))
 }
 fn parse_header(value: &str) -> Result<(String, String)> {
     anyhow::ensure!(

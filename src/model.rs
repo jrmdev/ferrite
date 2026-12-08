@@ -235,6 +235,10 @@ pub struct Exchange {
     pub method: String,
     pub request: Vec<u8>,
     pub response: Vec<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request_auto_modified: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub response_auto_modified: bool,
     /// Size of a relayed response body omitted from the capture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omitted_response_body_bytes: Option<usize>,

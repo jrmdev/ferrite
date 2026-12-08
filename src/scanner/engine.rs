@@ -255,6 +255,8 @@ impl Engine {
             status: 0,
             duration_ms: 0,
             error: None,
+            request_auto_modified: false,
+            response_auto_modified: false,
             omitted_response_body_bytes: None,
             streamed_response: None,
             note: association.into(),
@@ -380,6 +382,8 @@ mod tests {
             duration_ms: 0,
             error: None,
             note: String::new(),
+            request_auto_modified: false,
+            response_auto_modified: false,
             omitted_response_body_bytes: None,
             streamed_response: None,
         };
@@ -416,6 +420,8 @@ mod tests {
             duration_ms: 0,
             error: None,
             note: String::new(),
+            request_auto_modified: false,
+            response_auto_modified: false,
             omitted_response_body_bytes: None,
             streamed_response: None,
         };

@@ -13,6 +13,7 @@ pub mod http2;
 pub mod intruder;
 pub mod mcp;
 pub mod model;
+pub mod plugins;
 pub mod preferences;
 pub mod project;
 pub mod rules;

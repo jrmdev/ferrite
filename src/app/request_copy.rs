@@ -284,6 +284,8 @@ mod tests {
             status: 0,
             duration_ms: 0,
             error: None,
+            request_auto_modified: false,
+            response_auto_modified: false,
             omitted_response_body_bytes: None,
             streamed_response: None,
             note: String::new(),

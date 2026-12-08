@@ -21,6 +21,7 @@ use tokio::{
 pub trait AsyncIo: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> AsyncIo for T {}
 pub type Stream = Box<dyn AsyncIo>;
+pub(crate) type Sent = Box<dyn FnOnce() + Send>;
 
 pub async fn connect(dest: &Destination, settings: &Settings) -> Result<Stream> {
     Ok(connect_protocol(dest, settings, false, false).await?.0)
@@ -262,7 +263,7 @@ pub async fn send_with_upgrade(
     request: &Message,
     settings: &Settings,
 ) -> Result<HttpOutcome> {
-    let (incoming, upgrade) = open_response(dest, request, settings, None, false).await?;
+    let (incoming, upgrade) = open_response(dest, request, settings, None, false, None).await?;
     Ok(HttpOutcome {
         response: incoming.capture(settings, None).await?.0,
         upgrade,
@@ -274,8 +275,9 @@ pub(crate) async fn send_proxy(
     request: &Message,
     settings: &Settings,
     url: &str,
+    sent: Option<Sent>,
 ) -> Result<(HttpOutcome, Option<LiveBody>)> {
-    let (incoming, upgrade) = open_response(dest, request, settings, None, true).await?;
+    let (incoming, upgrade) = open_response(dest, request, settings, None, true, sent).await?;
     let (response, live) = incoming.capture(settings, Some(url)).await?;
     Ok((HttpOutcome { response, upgrade }, live))
 }
@@ -286,7 +288,8 @@ pub(crate) async fn send_scanner(
     settings: &Settings,
     scope_check: &(dyn Fn() -> bool + Sync),
 ) -> Result<Message> {
-    let (incoming, _) = open_response(dest, request, settings, Some(scope_check), false).await?;
+    let (incoming, _) =
+        open_response(dest, request, settings, Some(scope_check), false, None).await?;
     Ok(incoming.capture(settings, None).await?.0)
 }
 
@@ -296,6 +299,7 @@ async fn open_response(
     settings: &Settings,
     scope_check: Option<&(dyn Fn() -> bool + Sync)>,
     proxy: bool,
+    sent: Option<Sent>,
 ) -> Result<(IncomingResponse, Option<Stream>)> {
     let upgrading = request.header("Upgrade").is_some();
     let h2_compatible = request.headers.iter().all(|(name, value)| {
@@ -323,7 +327,9 @@ async fn open_response(
         && (negotiated_h2
             || (!dest.tls && explicit_h2 && settings.upstream.kind != UpstreamKind::Http))
     {
-        let (response, body) = crate::http2::open_response(stream, dest, request, settings).await?;
+        let (response, body) =
+            crate::http2::open_response_with_notification(stream, dest, request, settings, sent)
+                .await?;
         return Ok((
             IncomingResponse::http2(
                 response,
@@ -363,6 +369,9 @@ async fn open_response(
     stream.write_all(&outgoing.encode()).await?;
     stream.write_all(&request.body).await?;
     stream.flush().await?;
+    if let Some(sent) = sent {
+        sent();
+    }
     drop(outgoing);
     let mut reader = BufReader::new(stream);
     for _ in 0..16 {

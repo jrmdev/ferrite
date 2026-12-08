@@ -23,6 +23,8 @@ mod history_viewport;
 mod http_editor;
 mod json_preview;
 mod mcp_view;
+mod plugins_view;
+mod project_open;
 mod repeater_view;
 mod request_copy;
 mod response_content;
@@ -35,6 +37,7 @@ use history_selection::HistorySelection;
 use history_table::HistorySort;
 use history_viewport::HistoryViewport;
 use http_editor::{Find, http_editor, message_view};
+use project_open::{OpeningProject, ProjectInputs};
 use response_content::ResponseCache;
 use std::{
     collections::BTreeMap,
@@ -58,8 +61,8 @@ enum Page {
     Proxy,
     Browser,
     Mcp,
-    Alerts,
     Plugins,
+    Alerts,
 }
 enum ExchangeView {
     History,
@@ -74,6 +77,7 @@ enum FileAction {
     ExportCertificate,
     LoadPayloadSet(usize),
     BrowserExecutable,
+    LoadPlugin,
     ExportWebSocket(u64),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +106,8 @@ enum Event {
     Browser(browser_view::BrowserEvent),
     Mcp(Result<crate::mcp::ipc::IpcServer>),
     McpNetworkStopped,
+    PluginChanged(Result<()>),
+    PluginClipboard(std::sync::Weak<Engine>, crate::plugins::Action, Vec<u8>),
 }
 pub struct Workbench {
     engine: Arc<Engine>,
@@ -115,6 +121,7 @@ pub struct Workbench {
     alerts: Alerts,
     project_path: Option<PathBuf>,
     file_dialog_open: bool,
+    opening_project: Option<OpeningProject>,
     switch_state: Option<SwitchState>,
     settings_json: String,
     fallback_text: String,
@@ -162,6 +169,7 @@ pub struct Workbench {
     browser: browser_view::State,
     mcp: Arc<crate::mcp::host::Host>,
     mcp_view: mcp_view::State,
+    plugins_view: plugins_view::State,
     decoder: decoder_view::State,
     comparer: comparer_view::State,
     /// Exchanges whose comment is being edited, with the draft text.
@@ -178,6 +186,27 @@ fn editable(bytes: &[u8]) -> (String, bool) {
 }
 fn subsection_heading(ui: &mut egui::Ui, title: &str) {
     ui.label(RichText::new(title).size(15.0).strong());
+}
+fn history_message_heading(ui: &mut egui::Ui, title: &str, auto_modified: bool) {
+    if !auto_modified {
+        subsection_heading(ui, title);
+        return;
+    }
+    let mut heading = egui::text::LayoutJob::default();
+    for text in [
+        RichText::new(title).size(15.0).strong(),
+        RichText::new(" (auto-modified by match & replace)")
+            .size(11.0)
+            .weak(),
+    ] {
+        text.append_to(
+            &mut heading,
+            ui.style(),
+            egui::FontSelection::Default,
+            egui::Align::Center,
+        );
+    }
+    ui.label(heading);
 }
 fn decode_editor(text: &str, is_hex: bool) -> Result<Message> {
     http::from_editor_buffer(text, is_hex)
@@ -404,22 +433,26 @@ enum EntryAction {
     AddUrlScope,
     ExcludeUrlScope,
     Export,
+    Plugin(crate::plugins::Action),
 }
+type PluginItems<'a> = &'a dyn Fn() -> Vec<(String, crate::plugins::Action)>;
+
 fn entry_menu(response: &egui::Response, export: bool) -> Option<EntryAction> {
-    exchange_menu(response, export, Some("Delete"), None)
+    exchange_menu(response, export, Some("Delete"), None, None)
 }
 fn editor_menu(
     editor: &egui::text_edit::TextEditOutput,
     export: bool,
     delete: Option<&str>,
 ) -> Option<EntryAction> {
-    exchange_menu(&editor.response, export, delete, Some(editor))
+    exchange_menu(&editor.response, export, delete, Some(editor), None)
 }
 fn exchange_menu(
     response: &egui::Response,
     export: bool,
     delete: Option<&str>,
     editor: Option<&egui::text_edit::TextEditOutput>,
+    plugin_items: Option<PluginItems<'_>>,
 ) -> Option<EntryAction> {
     let mut action = None;
     response.context_menu(|ui| {
@@ -441,6 +474,19 @@ fn exchange_menu(
                 }
             }
         });
+        if let Some(items) = plugin_items
+            .map(|items| items())
+            .filter(|items| !items.is_empty())
+        {
+            ui.menu_button("Plugins", |ui| {
+                for (label, plugin) in items {
+                    if ui.button(label).clicked() {
+                        action = Some(EntryAction::Plugin(plugin));
+                        ui.close();
+                    }
+                }
+            });
+        }
         ui.menu_button("Send To", |ui| {
             for (label, value) in [
                 ("Repeater", EntryAction::Repeater),
@@ -579,32 +625,13 @@ impl Workbench {
             Arc::as_ptr(&engine) as usize,
         );
         let (tx, rx) = mpsc::channel();
-        let s = engine.settings();
+        let inputs = ProjectInputs::new(&engine);
         let mcp = crate::mcp::host::Host::new(
             engine.clone(),
             preferences.mcp().clone(),
             crate::mcp::host::HostMode::Gui,
         );
         let start_mcp = preferences.mcp().enabled;
-        let attack_payloads = engine
-            .project
-            .lock()
-            .unwrap()
-            .workspace
-            .intruder
-            .payload_sets
-            .iter()
-            .map(|s| s.join("\n"))
-            .collect();
-        let (initial_repeater_tab, initial_repeater_flow) = engine
-            .project
-            .lock()
-            .unwrap()
-            .workspace
-            .repeater
-            .first()
-            .map(|tab| (tab.id, tab.history.last().copied()))
-            .unwrap_or_default();
         Self {
             engine,
             runtime,
@@ -617,12 +644,13 @@ impl Workbench {
             alerts: Alerts::default(),
             project_path: path,
             file_dialog_open: false,
+            opening_project: None,
             switch_state: None,
-            fallback_text: s.fallback.as_ref().map(|d| d.origin()).unwrap_or_default(),
+            fallback_text: inputs.fallback_text,
             fallback_dirty: false,
-            settings_json: serde_json::to_string_pretty(&s).unwrap(),
-            scope_include: s.scope.include.join("\n"),
-            scope_exclude: s.scope.exclude.join("\n"),
+            settings_json: inputs.settings_json,
+            scope_include: inputs.scope_include,
+            scope_exclude: inputs.scope_exclude,
             rows: vec![],
             history_revision: None,
             history_matches: Default::default(),
@@ -646,13 +674,13 @@ impl Workbench {
             intercept_edit: String::new(),
             intercept_hex: false,
             intercept_omission: None,
-            repeater_tab: initial_repeater_tab,
+            repeater_tab: inputs.repeater.0,
             repeater_busy: vec![],
-            repeater_flow: initial_repeater_flow,
+            repeater_flow: inputs.repeater.1,
             repeater_response_hex: false,
             attack_cancel: None,
             attack_running: false,
-            attack_payloads,
+            attack_payloads: inputs.attack_payloads,
             attack_generation: 0,
             preferences,
             websocket_view: websocket_view::State::default(),
@@ -662,6 +690,7 @@ impl Workbench {
             browser: browser_view::State::default(),
             mcp,
             mcp_view: mcp_view::State::default(),
+            plugins_view: plugins_view::State::default(),
             decoder: decoder_view::State::default(),
             comparer: comparer_view::State::default(),
             comment_edit: None,
@@ -691,12 +720,19 @@ impl Workbench {
         self.alerts.push(Level::Info, source, self.message.clone());
     }
     fn refresh(&mut self) {
+        self.finish_opening_project();
+        if self.opening_project.is_some() {
+            return;
+        }
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::FileDialog(action, path) => {
                     self.file_dialog_open = false;
                     if let Some(path) = path {
                         self.complete_file_action(action, path);
+                        if self.opening_project.is_some() {
+                            return;
+                        }
                     } else if matches!(action, FileAction::SaveProject)
                         && matches!(self.switch_state, Some(SwitchState::Saving(_)))
                     {
@@ -720,6 +756,10 @@ impl Workbench {
                 Event::Browser(event) => self.browser_event(event),
                 Event::Mcp(result) => self.mcp_started(result),
                 Event::McpNetworkStopped => self.mcp_network_stopped(),
+                Event::PluginChanged(result) => self.plugin_changed(result),
+                Event::PluginClipboard(engine, action, bytes) => {
+                    self.plugin_clipboard(engine, action, bytes)
+                }
                 Event::Repeater(tab, result) => self.repeater_sent(tab, result),
                 Event::AttackDone(result) => {
                     self.attack_running = false;
@@ -742,22 +782,18 @@ impl Workbench {
                 .unwrap()
                 .sync_history(&mut self.rows, &mut self.history_revision);
             if let Some(added) = self.report(updates) {
-                for flow in added {
-                    if let Some(error) = &flow.error {
-                        self.alerts.push_at(
-                            flow.timestamp_ms,
-                            Level::Error,
-                            &flow.tool,
-                            format!("#{} {} {}: {error}", flow.id, flow.method, flow.url),
-                        );
-                    }
-                }
+                self.record_history_errors(added);
                 self.seen = current;
             }
         }
         let errors: Vec<_> = self.engine.errors.lock().unwrap().drain(..).collect();
         for error in errors {
             self.alerts.push(Level::Error, "Connection", error);
+        }
+        if let Some(plugins) = self.engine.plugins() {
+            for message in plugins.take_diagnostics() {
+                self.alerts.push(Level::Error, "Plugins", message);
+            }
         }
         let running = self.engine.is_running();
         if self.listener_was_running && !running {
@@ -766,6 +802,18 @@ impl Workbench {
         self.listener_was_running = running;
         if self.listener.is_some() && !self.engine.is_running() {
             self.listener = None;
+        }
+    }
+    fn record_history_errors(&mut self, flows: impl IntoIterator<Item = Arc<Exchange>>) {
+        for flow in flows {
+            if let Some(error) = &flow.error {
+                self.alerts.push_at(
+                    flow.timestamp_ms,
+                    Level::Error,
+                    &flow.tool,
+                    format!("#{} {} {}: {error}", flow.id, flow.method, flow.url),
+                );
+            }
         }
     }
     fn persist(&mut self) {
@@ -826,67 +874,95 @@ impl Workbench {
             || !self.repeater_busy.is_empty()
             || self.engine.scanner.is_busy()
     }
-    fn switch_project(&mut self, project: Project, path: Option<PathBuf>) -> bool {
-        let project = Engine::new_with_key(project, self.preferences.ca_key());
-        if let Some(engine) = self.report(project) {
-            self.engine = engine;
-            self.mcp.set_engine(self.engine.clone());
-            self.alerts.clear();
-            self.listener_was_running = false;
-            self.project_path = path;
-            self.rows.clear();
-            self.history_revision = None;
-            self.history_matches = Default::default();
-            self.seen = u64::MAX;
-            self.websocket_view = websocket_view::State::default();
-            self.scanner_view = scanner_view::State::default();
-            self.selected = None;
-            self.history_selection = Default::default();
-            self.history_viewport = Default::default();
-            self.history_export = None;
-            self.response_cache = ResponseCache::default();
-            let first = self
-                .engine
-                .project
-                .lock()
-                .unwrap()
-                .workspace
-                .repeater
-                .first()
-                .cloned();
-            match first {
-                Some(tab) => self.select_repeater_tab(&tab),
-                None => {
-                    (self.repeater_tab, self.repeater_flow) = (0, None);
-                }
-            }
-            self.intercept_id = None;
-            let s = self.engine.settings();
-            self.settings_json = serde_json::to_string_pretty(&s).unwrap();
-            self.fallback_text = s.fallback.as_ref().map(|d| d.origin()).unwrap_or_default();
-            self.fallback_dirty = false;
-            self.settings_json = serde_json::to_string_pretty(&s).unwrap();
-            self.scope_include = s.scope.include.join("\n");
-            self.scope_exclude = s.scope.exclude.join("\n");
-            self.attack_payloads = self
-                .engine
-                .project
-                .lock()
-                .unwrap()
-                .workspace
-                .intruder
-                .payload_sets
-                .iter()
-                .map(|s| s.join("\n"))
-                .collect();
-            self.notify("Project", "Project opened; proxy stopped.");
-            true
-        } else {
-            false
+    fn can_switch_project(&mut self) -> bool {
+        if self.busy() {
+            self.notify(
+                "Project",
+                "Stop the proxy and finish or cancel active sends before switching projects.",
+            );
+            return false;
+        }
+        true
+    }
+    fn switch_project(&mut self, project: Project, path: Option<PathBuf>) {
+        let engine = Engine::new_with_key(project, self.preferences.ca_key());
+        if let Some(engine) = self.report(engine) {
+            let inputs = ProjectInputs::new(&engine);
+            drop(self.activate_project(engine, path, inputs));
         }
     }
+    fn activate_project(
+        &mut self,
+        engine: Arc<Engine>,
+        path: Option<PathBuf>,
+        inputs: ProjectInputs,
+    ) -> (Arc<Engine>, Vec<Arc<Exchange>>) {
+        if let Some(plugins) = self.engine.plugins() {
+            engine.set_plugins(plugins.clone());
+        }
+        let previous_engine = std::mem::replace(&mut self.engine, engine);
+        self.mcp.set_engine(self.engine.clone());
+        let previous_rows = std::mem::take(&mut self.rows);
+        self.alerts.clear();
+        self.listener_was_running = false;
+        self.project_path = path;
+        self.history_revision = None;
+        self.history_matches = Default::default();
+        self.seen = u64::MAX;
+        self.websocket_view = websocket_view::State::default();
+        self.scanner_view = scanner_view::State::default();
+        self.selected = None;
+        self.history_selection = Default::default();
+        self.history_viewport = Default::default();
+        self.history_export = None;
+        self.response_cache = ResponseCache::default();
+        (self.repeater_tab, self.repeater_flow) = inputs.repeater;
+        self.intercept_id = None;
+        self.settings_json = inputs.settings_json;
+        self.fallback_text = inputs.fallback_text;
+        self.fallback_dirty = false;
+        self.scope_include = inputs.scope_include;
+        self.scope_exclude = inputs.scope_exclude;
+        self.attack_payloads = inputs.attack_payloads;
+        self.notify("Project", "Project opened; proxy stopped.");
+        (previous_engine, previous_rows)
+    }
+    fn finish_opening_project(&mut self) {
+        let Some(opening) = &self.opening_project else {
+            return;
+        };
+        if opening.is_released() {
+            self.opening_project = None;
+            return;
+        }
+        let Some(result) = opening.poll() else {
+            return;
+        };
+        let mut opening = self.opening_project.take().unwrap();
+        let Some(project) = self.report(result) else {
+            return;
+        };
+        let Some(project) = project else {
+            self.notify("Project", "This project is already open.");
+            return;
+        };
+        if !self.can_switch_project() {
+            self.runtime.spawn_blocking(move || drop(project));
+            return;
+        }
+        // Capture activity before MCP can access the new engine.
+        let seen = project.engine.activity.load(Ordering::SeqCst);
+        let (previous_engine, previous_rows) =
+            self.activate_project(project.engine, Some(opening.path.clone()), project.inputs);
+        opening.release_previous(&self.runtime, previous_engine, previous_rows);
+        self.opening_project = Some(opening);
+        self.rows = project.rows;
+        self.history_revision = project.history_revision;
+        self.seen = seen;
+        self.record_history_errors(project.history_errors.into_iter().rev());
+    }
     fn choose_file(&mut self, ctx: &egui::Context, action: FileAction) {
-        if self.file_dialog_open {
+        if self.file_dialog_open || self.opening_project.is_some() {
             return;
         }
         self.file_dialog_open = true;
@@ -921,6 +997,10 @@ impl Workbench {
                     .add_filter("JSON", &["json"])
                     .set_file_name(format!("websocket-{id}.json"))
                     .save_file(),
+                FileAction::LoadPlugin => rfd::FileDialog::new()
+                    .set_title("Load a Luau plugin")
+                    .add_filter("Luau source", &["luau"])
+                    .pick_file(),
                 FileAction::BrowserExecutable => rfd::FileDialog::new()
                     .set_title("Choose a browser executable")
                     .pick_file(),
@@ -930,24 +1010,19 @@ impl Workbench {
         });
     }
     fn complete_file_action(&mut self, action: FileAction, path: PathBuf) {
-        if matches!(action, FileAction::OpenProject | FileAction::NewProject) && self.busy() {
-            self.notify(
-                "Project",
-                "Stop the proxy and finish or cancel active sends before switching projects.",
-            );
+        if matches!(action, FileAction::OpenProject | FileAction::NewProject)
+            && !self.can_switch_project()
+        {
             return;
         }
         match action {
             FileAction::OpenProject => {
-                let current = self
-                    .project_path
-                    .as_ref()
-                    .and_then(|p| p.canonicalize().ok());
-                if current.is_some() && current == path.canonicalize().ok() {
-                    self.notify("Project", "This project is already open.");
-                } else if let Some(project) = self.report(Project::open_existing(&path)) {
-                    self.switch_project(project, Some(path));
-                }
+                let opening = OpeningProject::start(
+                    path,
+                    self.project_path.clone(),
+                    self.preferences.ca_key().to_vec(),
+                );
+                self.opening_project = self.report(opening);
             }
             FileAction::NewProject => {
                 if let Some(project) = self.report(Project::create(&path)) {
@@ -982,6 +1057,7 @@ impl Workbench {
                 }
             }
             FileAction::BrowserExecutable => self.complete_browser_pick(path),
+            FileAction::LoadPlugin => self.install_plugin(crate::plugins::Origin::File(path)),
             FileAction::ExportCertificate => {
                 let result =
                     std::fs::write(&path, self.engine.authority.pem()).map_err(anyhow::Error::from);
@@ -1069,6 +1145,10 @@ impl Workbench {
         }
     }
     fn switch_dialog(&mut self, ctx: &egui::Context) {
+        if let Some(project) = &self.opening_project {
+            project.show(ctx);
+            return;
+        }
         match self.switch_state {
             Some(SwitchState::Confirm(_)) => {
                 egui::Modal::new(egui::Id::new("confirm-project-switch")).show(ctx, |ui| {
@@ -1429,6 +1509,12 @@ impl Workbench {
                 "No exchanges match the current filters. Adjust the search or reset the filters."
             });
         }
+        let plugin_scope = self.engine.settings().scope;
+        let history_plugins = self
+            .engine
+            .plugins()
+            .filter(|plugins| !intruder_only && plugins.has_menu())
+            .map(|plugins| (plugins.as_ref(), &plugin_scope));
         let action = history_table::show(
             &mut list,
             &self.rows,
@@ -1440,6 +1526,7 @@ impl Workbench {
                 intruder: intruder_only,
                 timezone: self.preferences.timezone(),
                 annotations: &annotations,
+                plugins: history_plugins,
             },
         );
         if let Some((ids, action)) = action {
@@ -1461,6 +1548,12 @@ impl Workbench {
         }
     }
     fn entry_action(&mut self, ctx: &egui::Context, ids: &[u64], action: EntryAction) {
+        if let EntryAction::Plugin(action) = action {
+            if let Some(flow) = ids.first().and_then(|id| self.history_exchange(*id)) {
+                self.invoke_plugin_menu(action, flow.clone());
+            }
+            return;
+        }
         if matches!(action, EntryAction::Delete) {
             let result = self.engine.project.lock().unwrap().delete(ids);
             if self.report(result).is_some() {
@@ -1495,6 +1588,11 @@ impl Workbench {
     }
     fn exchange_action(&mut self, ctx: &egui::Context, flows: Vec<Exchange>, action: EntryAction) {
         match action {
+            EntryAction::Plugin(action) => {
+                if let Some(flow) = flows.into_iter().next() {
+                    self.invoke_plugin_menu(action, Arc::new(flow));
+                }
+            }
             EntryAction::CopyUrl
             | EntryAction::CopyCurl
             | EntryAction::CopyPython
@@ -1731,8 +1829,17 @@ impl Workbench {
             self.engine.settings().max_message_bytes,
         );
         let [mut request_ui, mut response_ui] = split_panes(ui, "flow-editors", false, 0.5);
-        subsection_heading(&mut request_ui, "Request");
-        subsection_heading(&mut response_ui, "Response");
+        let show_rule_changes = matches!(view, ExchangeView::History);
+        history_message_heading(
+            &mut request_ui,
+            "Request",
+            show_rule_changes && flow.request_auto_modified,
+        );
+        history_message_heading(
+            &mut response_ui,
+            "Response",
+            show_rule_changes && flow.response_auto_modified,
+        );
         let request_output = http_editor(
             &mut request_ui,
             &mut request.as_ref(),
@@ -1752,8 +1859,41 @@ impl Workbench {
                 Find::Text(Stage::Response)
             }),
         );
-        let action = editor_menu(&request_output.inner, true, Some("Delete"))
-            .or_else(|| editor_menu(&response_output.inner, true, Some("Delete")));
+        let action = if matches!(view, ExchangeView::History) {
+            let settings = self.engine.settings();
+            let items = |surface| {
+                self.engine.plugins().map_or_else(Vec::new, |manager| {
+                    crate::plugins::MenuContext {
+                        manager,
+                        scope: &settings.scope,
+                        surface,
+                        flow,
+                    }
+                    .actions()
+                })
+            };
+            let request = || items(crate::plugins::Surface::RequestPane);
+            let response = || items(crate::plugins::Surface::ResponsePane);
+            exchange_menu(
+                &request_output.inner.response,
+                true,
+                Some("Delete"),
+                Some(&request_output.inner),
+                Some(&request),
+            )
+            .or_else(|| {
+                exchange_menu(
+                    &response_output.inner.response,
+                    true,
+                    Some("Delete"),
+                    Some(&response_output.inner),
+                    Some(&response),
+                )
+            })
+        } else {
+            editor_menu(&request_output.inner, true, Some("Delete"))
+                .or_else(|| editor_menu(&response_output.inner, true, Some("Delete")))
+        };
         if let Some(action) = action {
             self.exchange_action(ui.ctx(), vec![flow.clone()], action);
         }
@@ -1989,18 +2129,48 @@ impl Workbench {
                     Some(Find::Text(item.stage)),
                 )
             };
-            let action = editor_menu(&output.inner, false, Some("Drop")).or_else(|| {
-                headers
-                    .as_ref()
-                    .and_then(|output| editor_menu(output, false, Some("Drop")))
-            });
+            let surface = match item.stage {
+                Stage::Request => crate::plugins::Surface::RequestPane,
+                Stage::Response => crate::plugins::Surface::ResponsePane,
+            };
+            let max_message_bytes = self.engine.settings().max_message_bytes;
+            let snapshot = || {
+                editor_context::intercept_plugin(
+                    item,
+                    &self.intercept_edit,
+                    self.intercept_hex,
+                    max_message_bytes,
+                    self.intercept_omission.as_ref(),
+                )
+            };
+            let action = self
+                .plugin_editor_menu(&output.inner, false, Some("Drop"), surface, snapshot)
+                .or_else(|| {
+                    headers.as_ref().and_then(|output| {
+                        self.plugin_editor_menu(output, false, Some("Drop"), surface, snapshot)
+                    })
+                });
             if let Some(action) = action {
                 let snapshot = pending
                     .iter()
                     .find(|item| item.id == id)
                     .ok_or_else(|| anyhow::anyhow!("Message is no longer pending"))
                     .and_then(|item| {
-                        editor_context::intercept(item, &self.intercept_edit, self.intercept_hex)
+                        if matches!(action, EntryAction::Plugin(_)) {
+                            editor_context::intercept_plugin(
+                                item,
+                                &self.intercept_edit,
+                                self.intercept_hex,
+                                max_message_bytes,
+                                self.intercept_omission.as_ref(),
+                            )
+                        } else {
+                            editor_context::intercept(
+                                item,
+                                &self.intercept_edit,
+                                self.intercept_hex,
+                            )
+                        }
                     });
                 self.editor_action(ui.ctx(), action, snapshot, Some(id));
             }
@@ -2558,7 +2728,14 @@ fn timestamp(milliseconds: u64, timezone: DisplayTimezone) -> String {
 }
 impl eframe::App for Workbench {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        ctx.request_repaint_after(Duration::from_millis(100));
         self.refresh();
+        self.poll_plugin_clipboard(ctx);
+        if self.opening_project.is_some() {
+            egui::CentralPanel::default().show(ctx, |_| {});
+            self.switch_dialog(ctx);
+            return;
+        }
         self.poll_browser(ctx);
         self.advance_switch(ctx);
         json_preview::configure(
@@ -2566,7 +2743,6 @@ impl eframe::App for Workbench {
             self.engine.project.lock().unwrap().workspace.beautify_json,
             Arc::as_ptr(&self.engine) as usize,
         );
-        ctx.request_repaint_after(Duration::from_millis(100));
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
@@ -2617,8 +2793,8 @@ impl eframe::App for Workbench {
                     (Page::Scanner, "Scanner"),
                     (Page::Decoder, "Decoder"),
                     (Page::Comparer, "Comparer"),
-                    (Page::Alerts, &self.alerts.label()),
                     (Page::Plugins, "Plugins"),
+                    (Page::Alerts, &self.alerts.label()),
                 ] {
                     ui.add_space(7.0);
                     ui.selectable_value(&mut self.page, page, name);
@@ -2639,12 +2815,7 @@ impl eframe::App for Workbench {
         egui::CentralPanel::default().show(ctx, |ui| {
             let scroll_page = matches!(
                 self.page,
-                Page::AppSettings
-                    | Page::Proxy
-                    | Page::Browser
-                    | Page::Mcp
-                    | Page::Decoder
-                    | Page::Plugins
+                Page::AppSettings | Page::Proxy | Page::Browser | Page::Mcp | Page::Decoder
             );
             let show_page = |ui: &mut egui::Ui| match self.page {
                 Page::AppSettings => self.projects(ui),
@@ -2667,10 +2838,13 @@ impl eframe::App for Workbench {
                         if let Some(action) = self.websocket_view.action.take() {
                             match action {
                                 websocket_view::Action::Delete(id) => {
-                                    let result = self.websocket_view.delete_session(&self.engine, id);
+                                    let result =
+                                        self.websocket_view.delete_session(&self.engine, id);
                                     self.report(result);
                                 }
-                                websocket_view::Action::Export(id) => self.choose_file(ui.ctx(), FileAction::ExportWebSocket(id)),
+                                websocket_view::Action::Export(id) => {
+                                    self.choose_file(ui.ctx(), FileAction::ExportWebSocket(id))
+                                }
                             }
                         }
                         if let Some(Some(id)) = self.report(result) {
@@ -2693,18 +2867,8 @@ impl eframe::App for Workbench {
                 Page::Proxy => self.settings(ui),
                 Page::Browser => self.browser_page(ui),
                 Page::Mcp => self.mcp_page(ui),
+                Page::Plugins => self.plugins_page(ui),
                 Page::Alerts => self.alerts.show(ui, self.preferences.timezone()),
-                Page::Plugins => {
-                    ui.heading("Plugins");
-                    ui.label("Ferrite does not load third-party code yet.");
-                    ui.add_space(6.0);
-                    ui.label("To automate Ferrite or connect AI assistants today, use the MCP server: it exposes history, Repeater, scanner and WebSocket data and in-scope request sending, with permissions, scope enforcement and an audit trail.");
-                    if ui.button("Open MCP settings").clicked() {
-                        self.page = Page::Mcp;
-                    }
-                    ui.add_space(6.0);
-                    ui.weak("A sandboxed WebAssembly plugin system (capability-based, resource-limited, with scope-enforced network access) is proposed in docs/PLUGINS.md.");
-                }
             };
             if scroll_page {
                 egui::ScrollArea::vertical()
@@ -2754,6 +2918,82 @@ impl eframe::App for Workbench {
 mod layout_tests {
     use super::*;
     use crate::model::RepeaterTab;
+
+    #[test]
+    fn opening_project_paints_loading_before_activating_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recording.ferrite");
+        let mut project = Project::create(&path).unwrap();
+        let mut flow = editor_context::repeater(&project.workspace.repeater[0]).unwrap();
+        flow.id = project.allocate_id();
+        flow.response = vec![b'x'; 1024 * 1024];
+        project.insert(flow).unwrap();
+        drop(project);
+
+        let ctx = egui::Context::default();
+        let mut app = test_workbench(dir.path());
+        app.file_dialog_open = true;
+        app.tx
+            .send(Event::FileDialog(
+                FileAction::OpenProject,
+                Some(path.clone()),
+            ))
+            .unwrap();
+        app.refresh();
+
+        assert!(
+            app.project_path.is_none(),
+            "project opened during the UI refresh"
+        );
+        let frame =
+            |app: &mut Workbench| ctx.run(egui::RawInput::default(), |ctx| app.switch_dialog(ctx));
+        let _ = frame(&mut app);
+        assert!(frame(&mut app).shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Opening project…")
+        }));
+
+        wait_for_project_open(&mut app);
+        assert_eq!(app.project_path.as_ref(), Some(&path));
+        assert!(app.history_revision.is_some());
+        assert_eq!(app.rows.len(), 1);
+        assert_eq!(app.rows[0].response.len(), 1024 * 1024);
+    }
+
+    #[test]
+    fn failed_project_open_preserves_current_project_and_allows_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recording.ferrite");
+        std::fs::write(&path, b"invalid project").unwrap();
+        let mut app = test_workbench(dir.path());
+        let current = app.engine.clone();
+
+        app.complete_file_action(FileAction::OpenProject, path.clone());
+        wait_for_project_open(&mut app);
+        assert!(Arc::ptr_eq(&app.engine, &current));
+        assert!(app.project_path.is_none());
+        assert!(app.message.contains("Open project"));
+
+        std::fs::remove_file(&path).unwrap();
+        drop(Project::create(&path).unwrap());
+        app.complete_file_action(FileAction::OpenProject, path.clone());
+        wait_for_project_open(&mut app);
+        assert_eq!(app.project_path.as_ref(), Some(&path));
+
+        let current = app.engine.clone();
+        app.complete_file_action(FileAction::OpenProject, path);
+        wait_for_project_open(&mut app);
+        assert!(Arc::ptr_eq(&app.engine, &current));
+        assert_eq!(app.message, "This project is already open.");
+    }
+
+    fn wait_for_project_open(app: &mut Workbench) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while app.opening_project.is_some() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.refresh();
+        }
+        assert!(app.opening_project.is_none(), "project load did not finish");
+    }
 
     #[test]
     fn compiled_display_scope_preserves_include_and_exclude_rules() {
@@ -2931,6 +3171,46 @@ mod layout_tests {
             [true, true],
             "Both pasted and imported requests should accept edits"
         );
+    }
+
+    #[test]
+    fn history_labels_only_the_pane_changed_by_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = test_workbench(dir.path());
+        let ctx = egui::Context::default();
+        let tab = app.engine.project.lock().unwrap().workspace.repeater[0].clone();
+        let mut flow = editor_context::repeater(&tab).unwrap();
+        for (request_modified, response_modified) in [(true, false), (false, true)] {
+            flow.request_auto_modified = request_modified;
+            flow.response_auto_modified = response_modified;
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1000.0, 700.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        app.flow_view(ui, &flow, ExchangeView::History);
+                    });
+                },
+            );
+            for (title, modified) in [
+                ("Request", request_modified),
+                ("Response", response_modified),
+            ] {
+                let expected = if modified {
+                    format!("{title} (auto-modified by match & replace)")
+                } else {
+                    title.to_string()
+                };
+                assert!(output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == expected)
+                }));
+            }
+        }
     }
 
     #[test]

@@ -95,6 +95,8 @@ fn request_snapshot(
         status: 0,
         duration_ms: 0,
         error: None,
+        request_auto_modified: false,
+        response_auto_modified: false,
         omitted_response_body_bytes: None,
         streamed_response: None,
         note: String::new(),
@@ -111,6 +113,32 @@ pub(super) fn repeater(tab: &RepeaterTab) -> anyhow::Result<Exchange> {
 
 pub(super) fn intercept(item: &Intercepted, text: &str, is_hex: bool) -> anyhow::Result<Exchange> {
     let edited = edited_intercept(item, text, is_hex, 32 * 1024 * 1024)?;
+    intercept_snapshot(item, edited)
+}
+
+pub(super) fn intercept_plugin(
+    item: &Intercepted,
+    text: &str,
+    is_hex: bool,
+    limit: usize,
+    omitted: Option<&super::response_content::BodyOmitted>,
+) -> anyhow::Result<Exchange> {
+    if let Some(omitted) = omitted {
+        let headers = decode_editor(text, is_hex)?;
+        anyhow::ensure!(
+            headers.body.is_empty(),
+            "This body is hidden; edit only its HTTP headers"
+        );
+        let mut snapshot = intercept_snapshot(item, headers)?;
+        snapshot.omitted_response_body_bytes = Some(omitted.bytes);
+        Ok(snapshot)
+    } else {
+        let edited = intercept_forward(item, text, is_hex, limit)?;
+        intercept_snapshot(item, edited)
+    }
+}
+
+fn intercept_snapshot(item: &Intercepted, edited: Message) -> anyhow::Result<Exchange> {
     if item.stage == Stage::Request {
         request_snapshot(edited, item.destination.clone(), "Proxy")
     } else {

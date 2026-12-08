@@ -8,6 +8,7 @@ use super::{
 };
 use crate::engine::Stage;
 use crate::model::{Exchange, RepeaterTab};
+use crate::plugins::Surface;
 use eframe::egui::{self, RichText};
 
 /// Apply the UI's edits (`edited`, made from the `original` snapshot) to the
@@ -403,11 +404,20 @@ impl Workbench {
                 ),
                 Find::WithHex(Stage::Request, &mut tab.request_hex),
             );
-            let action = editor_menu(&request_output.inner, false, None).or_else(|| {
-                headers
-                    .as_ref()
-                    .and_then(|output| editor_menu(output, false, None))
-            });
+            let snapshot = || editor_context::repeater(tab);
+            let action = self
+                .plugin_editor_menu(
+                    &request_output.inner,
+                    false,
+                    None,
+                    Surface::RequestPane,
+                    snapshot,
+                )
+                .or_else(|| {
+                    headers.as_ref().and_then(|output| {
+                        self.plugin_editor_menu(output, false, None, Surface::RequestPane, snapshot)
+                    })
+                });
             if let Some(action) = action {
                 editor_action = Some((action, editor_context::repeater(tab)));
             }
@@ -426,7 +436,13 @@ impl Workbench {
                 )),
             );
             if let Some(saved) = &flow {
-                if let Some(action) = editor_menu(&response_output.inner, true, Some("Delete")) {
+                if let Some(action) = self.plugin_editor_menu(
+                    &response_output.inner,
+                    true,
+                    Some("Delete"),
+                    Surface::ResponsePane,
+                    || Ok((**saved).clone()),
+                ) {
                     editor_action = Some((action, Ok((**saved).clone())));
                 }
             } else if let Some(action) = editor_menu(&response_output.inner, false, None) {

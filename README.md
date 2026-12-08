@@ -23,7 +23,7 @@ Built for speed, Ferrite uses a native UI and asynchronous networking.
 - **Comparer** — Compare two requests or responses side by side with line, word or character highlights. Send items from any context menu or from Repeater.
 - **Alerts** — Review connection errors, failed exchanges, and application activity.
 - **Settings** — Manage projects, appearance, display timezone, and JSON formatting.
-- **Plugins** — Not yet available; automation uses MCP. A sandboxed WebAssembly design is proposed in [extensibility](docs/PLUGINS.md).
+- **Plugins** — Load Luau scripts from disk or HTTPS to observe or edit Proxy HTTP traffic and add context menu actions. See the [plugin guide and samples](docs/PLUGINS.md).
 
 Message editors highlight HTTP syntax and JSON, XML/HTML and form bodies, and offer a find bar. History rows can carry comments and colour highlights, which are searchable and filterable.
 
@@ -77,6 +77,13 @@ cargo build --release --locked
 
 MCP and managed browser unit tests run as part of the test suite.
 
+To reproduce the portable Windows x64 release, build with the MSVC runtime linked statically. The executable is written to `target/x86_64-pc-windows-msvc/release/`.
+
+```powershell
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --release --locked --target x86_64-pc-windows-msvc
+```
+
 The project uses egui for the desktop UI, Tokio for networking, redb for project storage, and Rustls with RustCrypto for TLS. The RustCrypto TLS provider is experimental. See [architecture](docs/ARCHITECTURE.md) for implementation details.
 
 ## Platform support
@@ -93,7 +100,6 @@ The project uses egui for the desktop UI, Tokio for networking, redb for project
 - The browser is a separate managed window, not embedded in Ferrite.
 - Some Chromium background requests to Google services cannot be disabled by switches; filter History by scope to hide them.
 - The built-in MCP Streamable HTTP listener uses plaintext HTTP. Use an encrypted private network or an HTTPS reverse proxy. Response bodies returned to MCP clients are not redacted.
-- Ferrite does not load third-party plugins yet.
 - History retains complete exchanges for display, so memory still grows with captured traffic. Incremental refreshes reuse unchanged exchanges, and temporary projects share their stored exchanges with the UI; MCP reads use a separate lock-free reader.
 
 ## Configuration

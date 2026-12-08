@@ -1,6 +1,7 @@
 use crate::{
     http::{Message, read_request},
     model::{Destination, Exchange, Settings, StreamCapture},
+    plugins::{Hook, Manager, Traffic},
     project::Project,
     rules,
     tls::Authority,
@@ -12,7 +13,7 @@ use std::{
     collections::BTreeMap,
     net::SocketAddr,
     sync::{
-        Arc, Mutex, RwLock,
+        Arc, Mutex, OnceLock, RwLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -68,6 +69,7 @@ pub struct Engine {
     pub errors: Mutex<Vec<String>>,
     pub websockets: crate::websocket::Hub,
     pub scanner: crate::scanner::Hub,
+    plugins: OnceLock<Arc<Manager>>,
     pub(crate) interception_slots: Arc<Semaphore>,
 }
 pub struct Listener {
@@ -124,10 +126,39 @@ impl Engine {
             errors: Mutex::new(vec![]),
             websockets: crate::websocket::Hub::default(),
             scanner: crate::scanner::Hub::default(),
+            plugins: OnceLock::new(),
             interception_slots: Arc::new(Semaphore::new(256)),
         });
         let _ = engine.scanner.engine.set(Arc::downgrade(&engine));
         Ok(engine)
+    }
+    pub fn set_plugins(&self, plugins: Arc<Manager>) {
+        let _ = self.plugins.set(plugins);
+    }
+    #[cfg(feature = "gui")]
+    pub(crate) fn plugins(&self) -> Option<&Arc<Manager>> {
+        self.plugins.get()
+    }
+    fn response_notification(
+        &self,
+        flow: &Exchange,
+        response: &Message,
+        live: bool,
+    ) -> Option<transport::Sent> {
+        let manager = self.plugins.get()?;
+        if flow.error.is_some() {
+            return None;
+        }
+        manager.observation(
+            Hook::AfterResponse,
+            Traffic {
+                id: flow.id,
+                url: &flow.url,
+                message: response,
+                live,
+            },
+            || self.settings.read().unwrap().scope.contains(&flow.url),
+        )
     }
     pub fn settings(&self) -> Settings {
         self.settings.read().unwrap().clone()
@@ -354,6 +385,8 @@ impl Engine {
             method: request.method().into(),
             request: request.encode(),
             response: vec![],
+            request_auto_modified: false,
+            response_auto_modified: false,
             omitted_response_body_bytes: None,
             streamed_response: None,
             status: 0,
@@ -362,15 +395,31 @@ impl Engine {
             note: String::new(),
         };
         let mut in_scope = settings.scope.contains(&url);
-        let result: Result<Message> = async {
+        let plugins = if tool == "Proxy" && relay_body {
+            self.plugins.get()
+        } else {
+            None
+        };
+        let result: Result<(Message, bool)> = async {
             ensure!(
                 !(settings.drop_out_of_scope || require_scope) || in_scope,
                 "Request is outside target scope"
             );
             let do_rules = tool == "Proxy" && (!settings.rules_in_scope_only || in_scope);
             // Captured rules run before the interactive editor; manual changes win.
-            if do_rules {
-                rules::apply(&mut request, &settings.rules, false)?;
+            let request_auto_modified =
+                do_rules && rules::apply(&mut request, &settings.rules, false)?;
+            if let Some(plugins) = plugins {
+                plugins
+                    .modify(
+                        Hook::BeforeRequest,
+                        id,
+                        &mut request,
+                        &dest,
+                        None,
+                        &settings,
+                    )
+                    .await;
             }
             if intercept {
                 let request_url = request.url(&dest);
@@ -399,6 +448,7 @@ impl Engine {
             flow.url = effective_url;
             flow.method = request.method().into();
             flow.request = request.encode();
+            flow.request_auto_modified = request_auto_modified;
             ensure!(
                 flow.request.len() <= settings.max_message_bytes,
                 "Edited request exceeds message limit"
@@ -410,10 +460,23 @@ impl Engine {
                 upstream_request.start =
                     format!("{} {} HTTP/1.1", request.method(), request.target());
             }
+            let sent = plugins.and_then(|plugins| {
+                plugins.observation(
+                    Hook::AfterRequest,
+                    Traffic {
+                        id,
+                        url: &flow.url,
+                        message: &upstream_request,
+                        live: false,
+                    },
+                    || in_scope,
+                )
+            });
             let (outcome, body) =
                 tokio::time::timeout(Duration::from_secs(settings.timeout_secs), async {
                     if relay_body {
-                        transport::send_proxy(&dest, &upstream_request, &settings, &flow.url).await
+                        transport::send_proxy(&dest, &upstream_request, &settings, &flow.url, sent)
+                            .await
                     } else {
                         let outcome =
                             transport::send_with_upgrade(&dest, &upstream_request, &settings)
@@ -428,15 +491,38 @@ impl Engine {
             upgrade = outcome.upgrade;
             live = body;
             if live.is_some() {
-                return Ok(response);
+                if let Some(plugins) = plugins {
+                    plugins
+                        .modify(
+                            Hook::BeforeResponse,
+                            id,
+                            &mut response,
+                            &dest,
+                            Some((&flow.url, request.method(), true)),
+                            &settings,
+                        )
+                        .await;
+                }
+                return Ok((response, false));
             }
             // Retain the actual handshake even when validation or interception fails.
             if response.status() == 101 {
                 flow.status = 101;
                 flow.response = response.encode();
             }
-            if do_rules {
-                rules::apply(&mut response, &settings.rules, true)?;
+            let response_auto_modified =
+                do_rules && rules::apply(&mut response, &settings.rules, true)?;
+            if let Some(plugins) = plugins {
+                plugins
+                    .modify(
+                        Hook::BeforeResponse,
+                        id,
+                        &mut response,
+                        &dest,
+                        Some((&flow.url, request.method(), false)),
+                        &settings,
+                    )
+                    .await;
             }
             if intercept {
                 response = self
@@ -473,7 +559,7 @@ impl Engine {
                     response.encoded_len() <= settings.max_message_bytes,
                     "Edited response exceeds message limit"
                 );
-                return Ok(response);
+                return Ok((response, response_auto_modified));
             }
             upgrade = None;
             response.remove_hop_headers();
@@ -493,13 +579,14 @@ impl Engine {
                 response.encoded_len() <= settings.max_message_bytes,
                 "Edited response exceeds message limit"
             );
-            Ok(response)
+            Ok((response, response_auto_modified))
         }
         .await;
         match result {
-            Ok(response) => {
+            Ok((response, response_auto_modified)) => {
                 flow.status = response.status();
                 flow.response = response.encode();
+                flow.response_auto_modified = response_auto_modified;
                 flow.streamed_response = live.as_ref().map(|body| StreamCapture {
                     reason: body.reason,
                     declared_bytes: body.declared,
@@ -720,6 +807,9 @@ impl Engine {
                             let head = crate::http2::response_head(&response)?;
                             let body = respond.send_response(head, response.body.is_empty())?;
                             tokio::time::timeout(deadline, crate::http2::send_body(body, &response.body)).await??;
+                            if let Some(delivered) = engine.response_notification(&flow, &response, false) {
+                                delivered();
+                            }
                             Ok(())
                         }.await;
                         if let Err(error) = result {
@@ -779,6 +869,12 @@ impl Engine {
         if let Some(mut upstream) = upgrade {
             stream.write_all(&flow.response).await?;
             stream.flush().await?;
+            if self.plugins.get().is_some()
+                && let Some(delivered) =
+                    self.response_notification(&flow, &Message::parse(&flow.response)?, false)
+            {
+                delivered();
+            }
             if crate::websocket::is_websocket(&Message::parse(&flow.request)?) {
                 return crate::websocket::run_with_history(
                     self,
@@ -792,6 +888,7 @@ impl Engine {
             tokio::io::copy_bidirectional(&mut stream, &mut upstream).await?;
             return Ok(());
         }
+        let mut delivered = None;
         let bytes = if flow.error.is_some() {
             let body = proxy_error_body(retain_history);
             let mut bytes=format!("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n",body.len()).into_bytes();
@@ -807,6 +904,7 @@ impl Engine {
                     status.canonical_reason().unwrap_or("")
                 );
             }
+            delivered = self.response_notification(&flow, &response, false);
             response.encode()
         };
         tokio::time::timeout(Duration::from_secs(self.settings().timeout_secs), async {
@@ -815,6 +913,9 @@ impl Engine {
             Ok::<_, anyhow::Error>(())
         })
         .await??;
+        if let Some(delivered) = delivered {
+            delivered();
+        }
         Ok(())
     }
 }

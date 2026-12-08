@@ -24,6 +24,10 @@ impl Engine {
     ) -> Result<()> {
         let mut history = StreamHistory::new(self, retain_history.then_some(flow.id));
         let head = Message::parse(&flow.response);
+        let delivered = head
+            .as_ref()
+            .ok()
+            .and_then(|head| self.response_notification(&flow, head, true));
         // History already owns its record. Long-lived streams need only the ID
         // and response headers, not another copy of the originating request.
         drop(flow);
@@ -40,6 +44,11 @@ impl Engine {
         }
         .await;
         history.finish(&result);
+        if result.is_ok()
+            && let Some(delivered) = delivered
+        {
+            delivered();
+        }
         result
     }
 }
