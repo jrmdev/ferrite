@@ -169,7 +169,7 @@ fn apply(
             .iter()
             .filter(|(name, _)| protected(name))
             .eq(message.headers.iter().filter(|(name, _)| protected(name))),
-        "Routing, framing and upgrade headers are managed by Ferrite"
+        "Routing, framing and upgrade headers are managed by Whyz"
     );
 
     if let Some((_, method, live)) = response {

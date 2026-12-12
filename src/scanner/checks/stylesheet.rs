@@ -113,7 +113,7 @@ pub(super) fn plan(base: &Exchange, request: &Message, settings: &ScanSettings) 
     digest.update(marker(base));
     digest.update(base.note.as_bytes());
     let digest = format!("{:x}", digest.finalize());
-    let token = format!("ferrite-style-{}", &digest[..24]);
+    let token = format!("whyz-style-{}", &digest[..24]);
     let mut changed = url.clone();
     changed.set_path(&format!("{}/{token}/", url.path().trim_end_matches('/')));
     let mut probes = Vec::new();

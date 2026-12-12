@@ -69,7 +69,7 @@ impl OpeningProject {
         let (tx, result) = mpsc::channel();
         let path_to_open = path.clone();
         std::thread::Builder::new()
-            .name("ferrite-project-open".into())
+            .name("whyz-project-open".into())
             .spawn(move || {
                 let loaded = open(path_to_open, current, &key);
                 let _ = tx.send(loaded);

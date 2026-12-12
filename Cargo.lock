@@ -1272,8 +1272,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrite-workbench"
-version = "0.3.12"
+name = "whyz-workbench"
+version = "0.3.13"
 dependencies = [
  "anyhow",
  "axum",

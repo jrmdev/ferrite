@@ -101,7 +101,7 @@ pub struct Manager {
 }
 
 impl Manager {
-    /// Open the registry. The executable must serve Ferrite's private worker protocol.
+    /// Open the registry. The executable must serve Whyz's private worker protocol.
     pub fn open(path: PathBuf, executable: PathBuf) -> Arc<Self> {
         let result = read_store(&path);
         let diagnostics = result
@@ -272,7 +272,7 @@ impl Manager {
         let before = read_store(&self.path)?;
         ensure!(
             before == *self.stored.lock().unwrap(),
-            "Plugins changed in another Ferrite session; reopen Ferrite"
+            "Plugins changed in another Whyz session; reopen Whyz"
         );
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
         serde_json::to_writer(&mut file, &stored)?;
@@ -449,7 +449,7 @@ async fn download(mut url: Url) -> Result<Vec<u8>> {
             start: format!("GET {target} HTTP/1.1"),
             headers: vec![(
                 "User-Agent".into(),
-                concat!("Ferrite/", env!("CARGO_PKG_VERSION")).into(),
+                concat!("Whyz/", env!("CARGO_PKG_VERSION")).into(),
             )],
             body: vec![],
         };

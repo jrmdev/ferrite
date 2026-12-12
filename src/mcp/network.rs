@@ -1,7 +1,7 @@
 //! Authenticated Streamable HTTP endpoint for remote MCP clients.
 use super::{
     host::Host,
-    server::{FerriteServer, LocalBackend},
+    server::{LocalBackend, WhyzServer},
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -153,7 +153,7 @@ fn router(
         .with_cancellation_token(shutdown.clone());
     let service = StreamableHttpService::new(
         move || {
-            Ok(FerriteServer::network(LocalBackend::with_transport(
+            Ok(WhyzServer::network(LocalBackend::with_transport(
                 host.clone(),
                 "Streamable HTTP",
             )))

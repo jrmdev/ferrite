@@ -142,7 +142,7 @@ pub(super) fn plan(
                 if !enabled(settings, id) {
                     continue;
                 }
-                let token = format!("ferrite-stored-{}", nonce(base, &point.label, readback, id));
+                let token = format!("whyz-stored-{}", nonce(base, &point.label, readback, id));
                 let variants = match kind {
                     Kind::Input | Kind::Transformation => {
                         if !reflection::supports_point(&point)
@@ -159,7 +159,7 @@ pub(super) fn plan(
                     }
                     Kind::Xss => xss_payloads(&token),
                     Kind::Redirect => {
-                        vec![(token.clone(), format!("https://{token}.invalid/ferrite"))]
+                        vec![(token.clone(), format!("https://{token}.invalid/whyz"))]
                     }
                     Kind::Sql => vec![(token.clone(), format!("{}'\"`{token}", point.original))],
                 };

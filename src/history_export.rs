@@ -75,7 +75,7 @@ pub(crate) fn export_items<T: Borrow<Exchange>>(
 ) -> anyhow::Result<()> {
     anyhow::ensure!(!exchanges.is_empty(), "Select at least one history item");
     let export = Export {
-        format: "ferrite-history",
+        format: "whyz-history",
         version: 1,
         items: Items(exchanges),
     };

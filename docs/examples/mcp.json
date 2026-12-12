@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "ferrite": {
-      "command": "/path/to/ferrite",
+    "whyz": {
+      "command": "/path/to/whyz",
       "args": ["mcp"]
     }
   }

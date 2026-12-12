@@ -1,6 +1,6 @@
 /target/
-*.ferrite
-*.ferrite.*
+*.whyz
+*.whyz.*
 /artifacts/
 
 # Supplied proprietary references and large local REA evidence

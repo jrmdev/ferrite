@@ -1215,8 +1215,8 @@ mod tests {
     #[test]
     fn deleted_scan_stays_deleted_when_a_worker_saves_progress() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("scans.ferrite");
-        let copy = dir.path().join("copy.ferrite");
+        let path = dir.path().join("scans.whyz");
+        let copy = dir.path().join("copy.whyz");
         let mut project = crate::project::Project::temporary();
         project.save_to_disk(&path).unwrap();
         let mut job = ScanJob {

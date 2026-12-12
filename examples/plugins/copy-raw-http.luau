@@ -1,4 +1,4 @@
--- Copy Ferrite's stored or edited HTTP bytes. Ferrite handles binary clipboard output.
+-- Copy Whyz's stored or edited HTTP bytes. Whyz handles binary clipboard output.
 local function copy_message(event)
     return event.message.raw_head .. event.message.body
 end

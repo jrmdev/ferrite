@@ -12,7 +12,7 @@ pub(super) fn canary(base: &Exchange, point: &Point, family: &str) -> String {
     hash.update(family.as_bytes());
     hash.update(point.label.as_bytes());
     let digest = format!("{:x}", hash.finalize());
-    format!("ferrite-input-{}", &digest[..24])
+    format!("whyz-input-{}", &digest[..24])
 }
 
 const ENCODERS: [fn(&str) -> String; 6] = [

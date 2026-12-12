@@ -1,18 +1,18 @@
 [package]
-name = "ferrite-workbench"
-version = "0.3.12"
+name = "whyz-workbench"
+version = "0.3.13"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT"
 description = "A free native Rust HTTP security testing workbench"
-default-run = "ferrite"
+default-run = "whyz"
 
 [lib]
-name = "ferrite"
+name = "whyz"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ferrite"
+name = "whyz"
 path = "src/main.rs"
 
 [features]

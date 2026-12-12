@@ -20,12 +20,12 @@ pub fn write(path: &Path, findings: &[Finding], html: bool) -> Result<()> {
     if !html {
         serde_json::to_writer_pretty(
             &mut file,
-            &serde_json::json!({"format":"ferrite-scanner-findings","version":1,"findings":findings}),
+            &serde_json::json!({"format":"whyz-scanner-findings","version":1,"findings":findings}),
         )?;
     } else {
         writeln!(
             file,
-            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>Ferrite scanner findings</title><style>body{{font:15px/1.55 system-ui;max-width:1100px;margin:3em auto;padding:0 1em;color:#222}}article{{border-top:1px solid #ccc;margin:2em 0}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:1em}}.High{{color:#b32624}}.Medium{{color:#995000}}.Low{{color:#806200}}.Information{{color:#18528c}}</style><h1>Ferrite scanner findings</h1><p>{} findings</p>",
+            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>Whyz scanner findings</title><style>body{{font:15px/1.55 system-ui;max-width:1100px;margin:3em auto;padding:0 1em;color:#222}}article{{border-top:1px solid #ccc;margin:2em 0}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:1em}}.High{{color:#b32624}}.Medium{{color:#995000}}.Low{{color:#806200}}.Information{{color:#18528c}}</style><h1>Whyz scanner findings</h1><p>{} findings</p>",
             findings.len()
         )?;
         for f in findings {

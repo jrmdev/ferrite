@@ -16,9 +16,9 @@ const MAX_PENDING_APPROVALS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostMode {
-    /// Tools run inside the Ferrite window; approvals are interactive.
+    /// Tools run inside the Whyz window; approvals are interactive.
     Gui,
-    /// Tools run in `ferrite mcp --headless`; there is nobody to ask.
+    /// Tools run in `whyz mcp --headless`; there is nobody to ask.
     Headless,
 }
 
@@ -37,7 +37,7 @@ impl Capability {
     }
 }
 
-/// A pending request for the Ferrite user's approval.
+/// A pending request for the Whyz user's approval.
 #[derive(Clone, Debug)]
 pub struct Approval {
     pub id: u64,
@@ -52,7 +52,7 @@ pub struct Approval {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
     AllowOnce,
-    /// Allow this capability until MCP is disabled or Ferrite exits.
+    /// Allow this capability until MCP is disabled or Whyz exits.
     AllowSession,
     Deny,
 }
@@ -190,7 +190,7 @@ impl Host {
             Permission::Allow => return Ok(()),
             Permission::Deny => {
                 return Err(format!(
-                    "{} is disabled for MCP clients. The Ferrite user can change '{setting}' under MCP in Ferrite.",
+                    "{} is disabled for MCP clients. The Whyz user can change '{setting}' under MCP in Whyz.",
                     capability.label()
                 ));
             }
@@ -241,10 +241,10 @@ impl Host {
         match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
             Ok(Ok(Decision::AllowOnce | Decision::AllowSession)) => Ok(()),
             Ok(Ok(Decision::Deny)) | Ok(Err(_)) => {
-                Err("The Ferrite user denied this action. Do not retry it unless asked.".into())
+                Err("The Whyz user denied this action. Do not retry it unless asked.".into())
             }
             Err(_) => Err(
-                "No decision was made in Ferrite within two minutes; the action was not performed."
+                "No decision was made in Whyz within two minutes; the action was not performed."
                     .into(),
             ),
         }

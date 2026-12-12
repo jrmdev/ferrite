@@ -2,7 +2,7 @@
 //!
 //! Only loopback endpoints announced by the managed process are contacted.
 //! The handshake sends no Origin header, which Chromium requires for
-//! DevTools clients unless `--remote-allow-origins` is set (Ferrite never
+//! DevTools clients unless `--remote-allow-origins` is set (Whyz never
 //! sets it), so web pages cannot drive the browser.
 use crate::http::{Message, read_message};
 use anyhow::{Context, Result, bail, ensure};

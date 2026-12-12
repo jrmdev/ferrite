@@ -1,6 +1,6 @@
-//! Authenticated loopback bridge between `ferrite mcp` and a running Ferrite.
+//! Authenticated loopback bridge between `whyz mcp` and a running Whyz.
 //!
-//! The Ferrite window listens on a random 127.0.0.1 port and writes the
+//! The Whyz window listens on a random 127.0.0.1 port and writes the
 //! address with a random 256-bit token to an endpoint file readable only by
 //! the current user. The relay reads that file and must present the token
 //! before any tool call is accepted. Messages are newline-delimited JSON with
@@ -77,10 +77,10 @@ enum ServerMessage {
     Result { id: u64, result: ToolResult },
 }
 
-/// The endpoint file location: `FERRITE_MCP_ENDPOINT`, or
-/// `mcp-endpoint.json` in Ferrite's configuration directory.
+/// The endpoint file location: `WHYZ_MCP_ENDPOINT`, or
+/// `mcp-endpoint.json` in Whyz's configuration directory.
 pub fn default_endpoint_path() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("FERRITE_MCP_ENDPOINT") {
+    if let Some(path) = std::env::var_os("WHYZ_MCP_ENDPOINT") {
         return Ok(PathBuf::from(path));
     }
     Ok(crate::preferences::config_dir()?.join("mcp-endpoint.json"))
@@ -93,7 +93,7 @@ pub fn read_endpoint(path: &Path) -> Result<Endpoint> {
     .context("Invalid MCP endpoint file")?;
     ensure!(
         endpoint.protocol == PROTOCOL,
-        "Ferrite MCP bridge protocol {} is not supported by this ferrite binary",
+        "Whyz MCP bridge protocol {} is not supported by this whyz binary",
         endpoint.protocol
     );
     ensure!(
@@ -143,7 +143,7 @@ fn encode(message: &ServerMessage) -> Vec<u8> {
     line
 }
 
-/// The loopback listener in the Ferrite process that owns the project.
+/// The loopback listener in the Whyz process that owns the project.
 pub struct IpcServer {
     address: SocketAddr,
     path: PathBuf,
@@ -154,7 +154,7 @@ pub struct IpcServer {
 
 impl IpcServer {
     /// Start listening and publish the endpoint file. Refuses to replace the
-    /// endpoint of another live Ferrite instance.
+    /// endpoint of another live Whyz instance.
     pub async fn start(host: Arc<Host>, path: PathBuf) -> Result<Self> {
         if let Ok(existing) = read_endpoint(&path)
             && existing.pid != std::process::id()
@@ -166,7 +166,7 @@ impl IpcServer {
             .is_ok_and(|r| r.is_ok())
         {
             bail!(
-                "Another Ferrite instance (process {}) is already serving MCP. Disable MCP there first.",
+                "Another Whyz instance (process {}) is already serving MCP. Disable MCP there first.",
                 existing.pid
             );
         }
@@ -381,7 +381,7 @@ struct Connection {
     alive: Arc<AtomicBool>,
 }
 
-/// The relay side: forwards tool calls to the running Ferrite.
+/// The relay side: forwards tool calls to the running Whyz.
 pub struct RelayClient {
     path: PathBuf,
     client: Mutex<ClientIdentity>,
@@ -404,7 +404,7 @@ impl RelayClient {
 
     fn unavailable(&self, error: &anyhow::Error) -> ToolResult {
         ToolResult::error(format!(
-            "Ferrite is not reachable ({error:#}). Start Ferrite, open the MCP page and enable the MCP server, then retry. Endpoint file: {}",
+            "Whyz is not reachable ({error:#}). Start Whyz, open the MCP page and enable the MCP server, then retry. Endpoint file: {}",
             self.path.display()
         ))
     }
@@ -428,12 +428,12 @@ impl RelayClient {
         let welcome =
             tokio::time::timeout(Duration::from_secs(5), read_line(&mut reader, HELLO_LIMIT))
                 .await
-                .context("Ferrite did not answer")??
-                .context("Ferrite closed the connection")?;
+                .context("Whyz did not answer")??
+                .context("Whyz closed the connection")?;
         match serde_json::from_slice::<ServerMessage>(&welcome)? {
             ServerMessage::Welcome { .. } => {}
-            ServerMessage::Error { message } => bail!("Ferrite refused the connection: {message}"),
-            ServerMessage::Result { .. } => bail!("Unexpected message from Ferrite"),
+            ServerMessage::Error { message } => bail!("Whyz refused the connection: {message}"),
+            ServerMessage::Result { .. } => bail!("Unexpected message from Whyz"),
         }
         let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<ToolResult>>>> = Default::default();
         let alive = Arc::new(AtomicBool::new(true));
@@ -480,7 +480,7 @@ impl RelayClient {
         Ok(connection)
     }
 
-    /// Establish the connection early so Ferrite shows the client; failures
+    /// Establish the connection early so Whyz shows the client; failures
     /// are reported on the first tool call instead.
     pub async fn warm_up(&self) {
         let _ = self.connection().await;
@@ -507,7 +507,7 @@ impl RelayClient {
             connection.pending.lock().unwrap().remove(&id);
             return self.unavailable(&anyhow::anyhow!("connection closed"));
         }
-        // If the MCP client cancels, this future is dropped: tell Ferrite.
+        // If the MCP client cancels, this future is dropped: tell Whyz.
         struct CancelOnDrop {
             connection: Arc<Connection>,
             id: u64,
@@ -533,7 +533,7 @@ impl RelayClient {
         let outcome = result.await;
         guard.done = true;
         outcome.unwrap_or_else(|_| {
-            ToolResult::error("Lost the connection to Ferrite while the tool was running")
+            ToolResult::error("Lost the connection to Whyz while the tool was running")
         })
     }
 }
@@ -597,7 +597,7 @@ mod tests {
         let refused = intruder.call("get_scope", Value::Null).await;
         assert!(refused.value["error"].as_str().unwrap().contains("refused"));
 
-        // Restarting Ferrite's listener is picked up on the next call.
+        // Restarting Whyz's listener is picked up on the next call.
         server.stop().await;
         assert!(!path.exists());
         assert!(relay.call("get_scope", Value::Null).await.is_error);

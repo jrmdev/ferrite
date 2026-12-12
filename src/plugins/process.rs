@@ -108,7 +108,7 @@ pub async fn launch(
         .kill_on_drop(true);
     #[cfg(windows)]
     program.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let mut child = program.spawn().context("Start Ferrite plugin worker")?;
+    let mut child = program.spawn().context("Start Whyz plugin worker")?;
     let mut pipe = Pipe {
         input: child.stdin.take().context("Missing plugin input pipe")?,
         output: child.stdout.take().context("Missing plugin output pipe")?,

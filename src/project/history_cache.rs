@@ -158,7 +158,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for mut project in [
             Project::temporary(),
-            Project::create(&dir.path().join("history.ferrite")).unwrap(),
+            Project::create(&dir.path().join("history.whyz")).unwrap(),
         ] {
             project.insert(flow(3)).unwrap();
             let (mut rows, mut revision) = (vec![], None);
@@ -205,7 +205,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for mut project in [
             Project::temporary(),
-            Project::create(&dir.path().join("streams.ferrite")).unwrap(),
+            Project::create(&dir.path().join("streams.whyz")).unwrap(),
         ] {
             for id in 1..=5 {
                 project.insert(flow(id)).unwrap();
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn failed_snapshot_read_can_be_retried_without_losing_updates() {
         let dir = tempfile::tempdir().unwrap();
-        let mut project = Project::create(&dir.path().join("history.ferrite")).unwrap();
+        let mut project = Project::create(&dir.path().join("history.whyz")).unwrap();
         project.insert(flow(1)).unwrap();
         let (mut rows, mut revision) = (vec![], None);
         project.sync_history(&mut rows, &mut revision).unwrap();
@@ -291,7 +291,7 @@ mod tests {
         project.sync_history(&mut rows, &mut revision).unwrap();
         let original = rows[0].clone();
         project
-            .save_to_disk(&dir.path().join("saved.ferrite"))
+            .save_to_disk(&dir.path().join("saved.whyz"))
             .unwrap();
         project.insert(flow(1)).unwrap();
         project.sync_history(&mut rows, &mut revision).unwrap();

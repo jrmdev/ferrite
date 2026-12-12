@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn annotations_persist_follow_deletes_and_copy_with_save_as() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.ferrite");
+        let path = dir.path().join("a.whyz");
         let mut project = Project::create(&path).unwrap();
         project.insert(flow(1)).unwrap();
         project.insert(flow(2)).unwrap();
@@ -126,7 +126,7 @@ mod tests {
             .unwrap();
         assert!(project.annotations().is_empty());
         project.set_annotations(&[(1, note.clone())]).unwrap();
-        let copy = dir.path().join("b.ferrite");
+        let copy = dir.path().join("b.whyz");
         project.save_as(&copy).unwrap();
         drop(project);
         assert_eq!(

@@ -922,8 +922,8 @@ impl Engine {
 
 fn proxy_error_body(retain_history: bool) -> &'static [u8] {
     if retain_history {
-        b"Ferrite could not forward this request. See proxy history.\n"
+        b"Whyz could not forward this request. See proxy history.\n"
     } else {
-        b"Ferrite could not forward this request.\n"
+        b"Whyz could not forward this request.\n"
     }
 }

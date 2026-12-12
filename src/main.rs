@@ -1,11 +1,11 @@
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
 use anyhow::{Context, Result};
-use ferrite::{engine::Engine, model::Destination, preferences::Preferences, project::Project};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use whyz::{engine::Engine, model::Destination, preferences::Preferences, project::Project};
 struct Args {
     headless: bool,
     enable_plugins: bool,
@@ -39,12 +39,12 @@ fn args() -> Result<Args> {
             "--export-ca" => a.ca = Some(it.next().context("--export-ca requires a path")?.into()),
             "--help" | "-h" => {
                 attach_parent_console();
-                println!("Ferrite Workbench {}\n\n{HELP}", env!("CARGO_PKG_VERSION"));
+                println!("Whyz Workbench {}\n\n{HELP}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
             "--version" | "-V" => {
                 attach_parent_console();
-                println!("Ferrite Workbench {}", env!("CARGO_PKG_VERSION"));
+                println!("Whyz Workbench {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
             _ => anyhow::bail!("Unknown argument {flag}; use --help"),
@@ -88,8 +88,8 @@ fn attach_parent_console() {
 #[cfg(not(all(windows, feature = "gui")))]
 fn attach_parent_console() {}
 
-const HELP: &str = "Usage: ferrite [OPTIONS]
-       ferrite mcp [OPTIONS]
+const HELP: &str = "Usage: whyz [OPTIONS]
+       whyz mcp [OPTIONS]
 
 Options:
   --headless           Run the proxy without a window; interception is disabled
@@ -103,7 +103,7 @@ Options:
   -V, --version        Show the version
 
 Headless mode runs until Ctrl-C. CA export occurs before the application starts.
-Run `ferrite mcp --help` for MCP server options.
+Run `whyz mcp --help` for MCP server options.
 Build without the GUI: cargo build --no-default-features";
 
 fn export_ca(engine: &Engine, path: &Path) -> Result<()> {
@@ -121,10 +121,10 @@ fn export_ca(engine: &Engine, path: &Path) -> Result<()> {
     f.write_all(engine.authority.pem().as_bytes())?;
     Ok(())
 }
-const MCP_HELP: &str = "Ferrite Workbench MCP server (Model Context Protocol over stdio)
+const MCP_HELP: &str = "Whyz Workbench MCP server (Model Context Protocol over stdio)
 
-Usage: ferrite mcp [--endpoint-file FILE]
-       ferrite mcp --headless [--project FILE] [--listen IP:PORT] [--start-proxy]
+Usage: whyz mcp [--endpoint-file FILE]
+       whyz mcp --headless [--project FILE] [--listen IP:PORT] [--start-proxy]
                    [--allow-requests] [--allow-active-scans] [--include-credentials]
 
 Options:
@@ -139,9 +139,9 @@ Options:
   -h, --help              Show this help
 
 Without --headless, relays an MCP client over stdio to the
-running Ferrite window. Enable MCP in Ferrite's MCP page first.
+running Whyz window. Enable MCP in Whyz's MCP page first.
 
---headless runs Ferrite without a window and owns the project exclusively.
+--headless runs Whyz without a window and owns the project exclusively.
 Requests and active scans are denied unless pre-authorised with
 --allow-requests / --allow-active-scans; they stay limited to the project's
 target scope. --start-proxy also starts the proxy listener.
@@ -149,7 +149,7 @@ target scope. --start-proxy also starts the proxy listener.
 Standard output carries only MCP messages; diagnostics go to standard error.";
 
 fn mcp_main(mut it: impl Iterator<Item = String>) -> Result<()> {
-    use ferrite::mcp::{
+    use whyz::mcp::{
         McpSettings, Permission,
         host::{Host, HostMode},
         ipc, server,
@@ -188,7 +188,7 @@ fn mcp_main(mut it: impl Iterator<Item = String>) -> Result<()> {
                 eprintln!("{MCP_HELP}");
                 return Ok(());
             }
-            _ => anyhow::bail!("Unknown argument {flag}; use ferrite mcp --help"),
+            _ => anyhow::bail!("Unknown argument {flag}; use whyz mcp --help"),
         }
     }
     let runtime = tokio::runtime::Runtime::new()?;
@@ -206,7 +206,7 @@ fn mcp_main(mut it: impl Iterator<Item = String>) -> Result<()> {
     // redb locks the file, so a project open in the GUI cannot be opened here.
     let project = match &project {
         Some(path) => Project::open(path)
-            .with_context(|| format!("Open {} (close it in Ferrite first)", path.display()))?,
+            .with_context(|| format!("Open {} (close it in Whyz first)", path.display()))?,
         None => Project::temporary(),
     };
     let preferences = Preferences::load(&project)?;
@@ -220,13 +220,13 @@ fn mcp_main(mut it: impl Iterator<Item = String>) -> Result<()> {
     runtime.block_on(async {
         let listener = if start_proxy {
             let listener = engine.start().await?;
-            eprintln!("Ferrite proxy listening on {}", listener.address);
+            eprintln!("Whyz proxy listening on {}", listener.address);
             Some(listener)
         } else {
             None
         };
         let result = server::run_headless(host).await;
-        let _ = ferrite::scanner::runner::shutdown(engine.clone());
+        let _ = whyz::scanner::runner::shutdown(engine.clone());
         if let Some(listener) = listener {
             listener.stop().await;
         }
@@ -237,7 +237,7 @@ fn mcp_main(mut it: impl Iterator<Item = String>) -> Result<()> {
 fn main() -> Result<()> {
     let mut raw = std::env::args().skip(1).peekable();
     if raw.peek().is_some_and(|arg| arg == "--plugin-worker") {
-        return ferrite::plugins::worker_main();
+        return whyz::plugins::worker_main();
     }
     if raw.peek().map(String::as_str) == Some("mcp") {
         raw.next();
@@ -271,8 +271,8 @@ fn main() -> Result<()> {
         attach_parent_console();
         runtime.block_on(async {
             let plugins = if args.enable_plugins {
-                let plugins = ferrite::plugins::Manager::open(
-                    ferrite::preferences::config_dir()?.join("plugins.json"),
+                let plugins = whyz::plugins::Manager::open(
+                    whyz::preferences::config_dir()?.join("plugins.json"),
                     std::env::current_exe()?,
                 );
                 plugins.restore().await;
@@ -286,7 +286,7 @@ fn main() -> Result<()> {
             };
             let listener = engine.start().await?;
             println!(
-                "Ferrite proxy listening on {}. Interception disabled. Ctrl-C to stop.",
+                "Whyz proxy listening on {}. Interception disabled. Ctrl-C to stop.",
                 listener.address
             );
             let signal = tokio::signal::ctrl_c();
@@ -308,13 +308,13 @@ fn main() -> Result<()> {
     } else {
         #[cfg(feature = "gui")]
         {
-            let plugins = ferrite::plugins::Manager::open(
-                ferrite::preferences::config_dir()?.join("plugins.json"),
+            let plugins = whyz::plugins::Manager::open(
+                whyz::preferences::config_dir()?.join("plugins.json"),
                 std::env::current_exe()?,
             );
             engine.set_plugins(plugins.clone());
             runtime.spawn(async move { plugins.restore().await });
-            let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/ferrite.png"))
+            let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/whyz.png"))
                 .context("Decode application icon")?;
             let options = eframe::NativeOptions {
                 viewport: eframe::egui::ViewportBuilder::default()
@@ -324,10 +324,10 @@ fn main() -> Result<()> {
                 ..Default::default()
             };
             eframe::run_native(
-                "Ferrite Workbench",
+                "Whyz Workbench",
                 options,
                 Box::new(move |cc| {
-                    Ok(Box::new(ferrite::app::Workbench::new(
+                    Ok(Box::new(whyz::app::Workbench::new(
                         cc,
                         engine,
                         runtime,

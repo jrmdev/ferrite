@@ -2,8 +2,8 @@
 //!
 //! Values of credential-bearing headers are replaced with [`MARKER`]. A client
 //! can send a request containing the marker together with a base exchange or
-//! Repeater tab, and Ferrite substitutes the original value locally, so the
-//! credential itself never leaves Ferrite. Bodies are not redacted.
+//! Repeater tab, and Whyz substitutes the original value locally, so the
+//! credential itself never leaves Whyz. Bodies are not redacted.
 use crate::http::Message;
 use anyhow::{Result, bail};
 
@@ -103,7 +103,7 @@ pub fn restore(message: &mut Message, base: Option<&Message>) -> Result<()> {
         }
         let Some(base) = base else {
             bail!(
-                "{name} contains {MARKER}; pass base_exchange_id or tab_id so Ferrite can restore the original value"
+                "{name} contains {MARKER}; pass base_exchange_id or tab_id so Whyz can restore the original value"
             );
         };
         let original = base

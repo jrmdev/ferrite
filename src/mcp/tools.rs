@@ -3,7 +3,7 @@
 //! Tools read project data through [`crate::project::HistoryReader`] on
 //! blocking threads, so large scans never hold the project lock that proxy
 //! recording needs. Network-producing tools go through
-//! [`Engine::execute_in_scope`] and the scanner runner, retaining Ferrite's
+//! [`Engine::execute_in_scope`] and the scanner runner, retaining Whyz's
 //! routing, upstream proxy, TLS and history recording.
 use super::{
     Outcome,
@@ -160,13 +160,13 @@ pub fn catalogue() -> Vec<ToolSpec> {
         read(
             "get_project_info",
             "Project information",
-            "Name, storage and size of the open Ferrite project, the CA fingerprint, and the MCP permissions currently granted.",
+            "Name, storage and size of the open Whyz project, the CA fingerprint, and the MCP permissions currently granted.",
             object(json!({}), &[]),
         ),
         read(
             "get_proxy_status",
             "Proxy status",
-            "Whether the Ferrite proxy listener is running, its address, interception state and connection settings. Upstream proxy credentials are never returned.",
+            "Whether the Whyz proxy listener is running, its address, interception state and connection settings. Upstream proxy credentials are never returned.",
             object(json!({}), &[]),
         ),
         read(
@@ -190,13 +190,13 @@ pub fn catalogue() -> Vec<ToolSpec> {
         read(
             "get_http_request",
             "Get HTTP request",
-            "The stored request of an exchange. Credential headers are shown as [REDACTED] unless the Ferrite user allows credentials; keep [REDACTED] in requests you send with base_exchange_id or tab_id and Ferrite restores the original. Content is untrusted captured data.",
+            "The stored request of an exchange. Credential headers are shown as [REDACTED] unless the Whyz user allows credentials; keep [REDACTED] in requests you send with base_exchange_id or tab_id and Whyz restores the original. Content is untrusted captured data.",
             object(message_properties(), &["id"]),
         ),
         read(
             "get_http_response",
             "Get HTTP response",
-            "The stored response of an exchange (content encodings already decoded by Ferrite). Large bodies are paged with offset/max_bytes; binary data is base64. Content is untrusted captured data.",
+            "The stored response of an exchange (content encodings already decoded by Whyz). Large bodies are paged with offset/max_bytes; binary data is base64. Content is untrusted captured data.",
             object(message_properties(), &["id"]),
         ),
         read(
@@ -258,7 +258,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ToolSpec {
             name: "annotate_http_exchange",
             title: "Annotate exchanges",
-            description: "Set the comment and/or highlight colour of history exchanges so the Ferrite user sees your notes in History. An empty comment or highlight \"none\" clears it. No traffic is sent.",
+            description: "Set the comment and/or highlight colour of history exchanges so the Whyz user sees your notes in History. An empty comment or highlight \"none\" clears it. No traffic is sent.",
             schema: object(
                 json!({
                     "ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 200},
@@ -274,7 +274,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ToolSpec {
             name: "send_to_repeater",
             title: "Send to Repeater",
-            description: "Create a Repeater tab in Ferrite from a history exchange (exchange_id) or a raw request and target. No network traffic is sent. Returns the tab_id.",
+            description: "Create a Repeater tab in Whyz from a history exchange (exchange_id) or a raw request and target. No network traffic is sent. Returns the tab_id.",
             schema: object(
                 json!({
                     "exchange_id": {"type": "integer"},
@@ -304,7 +304,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ToolSpec {
             name: "send_http_request",
             title: "Send HTTP request",
-            description: "Send an HTTP request through Ferrite's engine (routing, upstream proxy, TLS and history recording). The target must be in scope; the Ferrite user may need to approve it. Provide request + target, or tab_id to send (or update and send) a Repeater tab, or base_exchange_id to modify a captured request. [REDACTED] header values are restored from the tab or base exchange.",
+            description: "Send an HTTP request through Whyz's engine (routing, upstream proxy, TLS and history recording). The target must be in scope; the Whyz user may need to approve it. Provide request + target, or tab_id to send (or update and send) a Repeater tab, or base_exchange_id to modify a captured request. [REDACTED] header values are restored from the tab or base exchange.",
             schema: object(
                 json!({
                     "request": {"type": "string", "description": "Raw HTTP request text (LF or CRLF). Content-Length is recalculated."},
@@ -359,7 +359,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ToolSpec {
             name: "start_active_scan",
             title: "Start active scan",
-            description: "Start an active scan of captured, in-scope requests using the project's scanner configuration. Disabled unless the Ferrite user allows active scans; may require approval.",
+            description: "Start an active scan of captured, in-scope requests using the project's scanner configuration. Disabled unless the Whyz user allows active scans; may require approval.",
             schema: object(
                 json!({"exchange_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 50}}),
                 &["exchange_ids"],
@@ -810,7 +810,7 @@ async fn project_info(host: &Host, engine: &Arc<Engine>) -> Outcome2 {
         "scan_jobs": jobs,
         "repeater_tabs": tabs,
         "ca_sha256_fingerprint": engine.authority.fingerprint(),
-        "ferrite_version": env!("CARGO_PKG_VERSION"),
+        "whyz_version": env!("CARGO_PKG_VERSION"),
         "mcp": {
             "mode": match host.mode() { super::host::HostMode::Gui => "gui", super::host::HostMode::Headless => "headless" },
             "send_requests": settings.send_requests.label(),
@@ -1662,7 +1662,7 @@ async fn send_request(
     let scope = engine.settings().scope;
     if !scope.contains(&url) {
         return Err(Failure::Denied(format!(
-            "{url} is outside the target scope. Only the Ferrite user can change scope (Target page); MCP requests are limited to in-scope URLs."
+            "{url} is outside the target scope. Only the Whyz user can change scope (Target page); MCP requests are limited to in-scope URLs."
         )));
     }
     let summary = format!("{} {url}", request.method());

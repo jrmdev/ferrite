@@ -93,7 +93,7 @@ impl Authority {
         serial[0] &= 0x7f;
         params.serial_number = Some(serial.into());
         let mut dn = DistinguishedName::new();
-        dn.push(DnType::CommonName, "Ferrite Project CA");
+        dn.push(DnType::CommonName, "Whyz Project CA");
         params.distinguished_name = dn;
         let certificate = params.self_signed(&key)?;
         let issuer = rcgen::Issuer::new(params, key);
@@ -123,7 +123,7 @@ impl Authority {
         let mut serial = Sha256::digest(&key.public)[..20].to_vec();
         serial[0] &= 0x7f;
         params.serial_number = Some(serial.into());
-        // Let clients distinguish this issuer from other Ferrite project CAs with
+        // Let clients distinguish this issuer from other Whyz project CAs with
         // the same subject name, including certificates already trusted by Firefox.
         params.use_authority_key_identifier_extension = true;
         params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];

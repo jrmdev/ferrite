@@ -1,12 +1,12 @@
-//! Managed browser routed through the Ferrite listener.
+//! Managed browser routed through the Whyz listener.
 //!
-//! The browser is a separate process with an isolated profile, so Ferrite's
+//! The browser is a separate process with an isolated profile, so Whyz's
 //! idle footprint is unchanged while it is closed. HTTPS trust is confined to
 //! that process: Chromium's `--ignore-certificate-errors-spki-list` switch
-//! accepts only certificate chains that contain Ferrite's CA public key, and
+//! accepts only certificate chains that contain Whyz's CA public key, and
 //! Chromium honours it only together with a dedicated `--user-data-dir`. The
 //! operating system trust store is never modified, certificate validation is
-//! not disabled, and the CA private key never leaves Ferrite.
+//! not disabled, and the CA private key never leaves Whyz.
 pub mod cdp;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -21,9 +21,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Marker written into profiles created by Ferrite. Reset refuses to delete
+/// Marker written into profiles created by Whyz. Reset refuses to delete
 /// directories without it, so a mistyped path cannot remove unrelated data.
-const PROFILE_MARKER: &str = ".ferrite-browser-profile";
+const PROFILE_MARKER: &str = ".whyz-browser-profile";
 const OUTPUT_LINES: usize = 200;
 const OUTPUT_LINE_BYTES: usize = 4096;
 
@@ -52,12 +52,12 @@ pub struct BrowserSettings {
     pub profile: ProfileMode,
     /// Empty uses [`default_profile_dir`] for persistent profiles.
     pub profile_dir: String,
-    /// Empty routes through the active Ferrite listener; otherwise `host:port`.
+    /// Empty routes through the active Whyz listener; otherwise `host:port`.
     pub custom_proxy: String,
     /// Additional `--switch[=value]` arguments, one per entry.
     pub extra_args: Vec<String>,
     pub start_url: String,
-    /// Expose the DevTools protocol on a random loopback port so Ferrite can
+    /// Expose the DevTools protocol on a random loopback port so Whyz can
     /// list, open, navigate and close tabs and close the browser gracefully.
     pub devtools: bool,
     /// Disable Chromium's background services (updates, sync, telemetry) so
@@ -79,7 +79,7 @@ impl Default for BrowserSettings {
     }
 }
 
-/// Switches Ferrite sets itself. Overriding them could route traffic around
+/// Switches Whyz sets itself. Overriding them could route traffic around
 /// the proxy, reuse a personal profile, or disable certificate validation.
 const RESERVED: [&str; 13] = [
     "--user-data-dir",
@@ -110,7 +110,7 @@ impl BrowserSettings {
             let name = arg.split('=').next().unwrap_or(arg);
             ensure!(
                 !RESERVED.contains(&name),
-                "{name} is managed by Ferrite and cannot be overridden"
+                "{name} is managed by Whyz and cannot be overridden"
             );
         }
         if !self.custom_proxy.trim().is_empty() {
@@ -238,7 +238,7 @@ pub fn candidates() -> Vec<PathBuf> {
             }
         }
     };
-    if let Some(path) = std::env::var_os("FERRITE_BROWSER") {
+    if let Some(path) = std::env::var_os("WHYZ_BROWSER") {
         push(PathBuf::from(path));
     }
     #[cfg(target_os = "macos")]
@@ -320,7 +320,7 @@ pub fn is_firefox(executable: &Path) -> bool {
 pub fn default_profile_dir() -> Result<PathBuf> {
     Ok(dirs::data_local_dir()
         .context("Cannot locate the local application data directory")?
-        .join("ferrite")
+        .join("whyz")
         .join("browser-profile"))
 }
 
@@ -345,7 +345,7 @@ fn create_private_dir(path: &Path) -> Result<()> {
         .with_context(|| format!("Create browser profile {}", path.display()))
 }
 
-/// Prepare a persistent profile, refusing directories Ferrite did not create.
+/// Prepare a persistent profile, refusing directories Whyz did not create.
 fn prepare_persistent(path: &Path) -> Result<()> {
     if path.exists() {
         ensure!(path.is_dir(), "{} is not a directory", path.display());
@@ -353,7 +353,7 @@ fn prepare_persistent(path: &Path) -> Result<()> {
         let empty = std::fs::read_dir(path)?.next().is_none();
         ensure!(
             marked || empty,
-            "{} is not a Ferrite browser profile. Choose an empty directory so a personal browser profile is never reused.",
+            "{} is not a Whyz browser profile. Choose an empty directory so a personal browser profile is never reused.",
             path.display()
         );
     } else {
@@ -361,7 +361,7 @@ fn prepare_persistent(path: &Path) -> Result<()> {
     }
     std::fs::write(
         path.join(PROFILE_MARKER),
-        b"Managed by Ferrite Workbench. Profile reset deletes this directory.\n",
+        b"Managed by Whyz Workbench. Profile reset deletes this directory.\n",
     )?;
     Ok(())
 }
@@ -384,7 +384,7 @@ pub fn profile_owner(path: &Path) -> Option<u32> {
     }
 }
 
-/// Remove temporary profiles left behind when Ferrite was killed before it
+/// Remove temporary profiles left behind when Whyz was killed before it
 /// could clean up. Only marked directories without a live owner are removed.
 fn sweep_stale_profiles(root: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -395,7 +395,7 @@ fn sweep_stale_profiles(root: &Path) {
         let stale = entry
             .file_name()
             .to_str()
-            .is_some_and(|name| name.starts_with("ferrite-browser-"))
+            .is_some_and(|name| name.starts_with("whyz-browser-"))
             && path.join(PROFILE_MARKER).is_file()
             && entry
                 .metadata()
@@ -413,14 +413,14 @@ fn sweep_stale_profiles(root: &Path) {
     }
 }
 
-/// Delete a Ferrite-created persistent profile while no browser uses it.
+/// Delete a Whyz-created persistent profile while no browser uses it.
 pub fn reset_profile(path: &Path) -> Result<()> {
     if !path.exists() {
         return Ok(());
     }
     ensure!(
         path.join(PROFILE_MARKER).is_file(),
-        "{} was not created by Ferrite; delete it manually if intended",
+        "{} was not created by Whyz; delete it manually if intended",
         path.display()
     );
     if let Some(pid) = profile_owner(path) {
@@ -444,7 +444,7 @@ pub fn arguments(
     let mut args = vec![
         format!("--user-data-dir={}", profile.display()),
         format!("--proxy-server=http://{proxy}"),
-        // Chromium bypasses loopback by default; route local targets through Ferrite too.
+        // Chromium bypasses loopback by default; route local targets through Whyz too.
         "--proxy-bypass-list=<-loopback>".into(),
         format!("--ignore-certificate-errors-spki-list={spki}"),
         "--no-first-run".into(),
@@ -453,7 +453,7 @@ pub fn arguments(
         "--disable-quic".into(),
     ];
     // Chromium honours only the last --disable-features switch, so merge any
-    // user-supplied list with Ferrite's instead of letting one replace the other.
+    // user-supplied list with Whyz's instead of letting one replace the other.
     let mut disabled: Vec<String> = vec![];
     if settings.quiet {
         args.extend(QUIET_SWITCHES.map(String::from));
@@ -523,7 +523,7 @@ fn firefox_arguments(settings: &BrowserSettings, profile: &Path) -> Result<Vec<S
                 "--new-instance"
             ]
             .contains(&switch),
-            "Firefox profile and instance arguments are managed by Ferrite"
+            "Firefox profile and instance arguments are managed by Whyz"
         );
     }
     let mut args = vec![
@@ -609,13 +609,10 @@ impl Browser {
             ProfileMode::Temporary => {
                 sweep_stale_profiles(&std::env::temp_dir());
                 let dir = tempfile::Builder::new()
-                    .prefix("ferrite-browser-")
+                    .prefix("whyz-browser-")
                     .tempdir()
                     .context("Create temporary browser profile")?;
-                std::fs::write(
-                    dir.path().join(PROFILE_MARKER),
-                    b"Temporary Ferrite profile\n",
-                )?;
+                std::fs::write(dir.path().join(PROFILE_MARKER), b"Temporary Whyz profile\n")?;
                 Profile::Temporary(dir)
             }
             ProfileMode::Persistent => {
@@ -653,7 +650,7 @@ impl Browser {
                         rustix::process::Signal::TERM,
                     ))?;
                     if rustix::process::getppid() != Some(parent) {
-                        return Err(std::io::Error::other("Ferrite exited during launch"));
+                        return Err(std::io::Error::other("Whyz exited during launch"));
                     }
                     Ok(())
                 });
@@ -666,7 +663,7 @@ impl Browser {
         if let Some(stderr) = child.stderr.take() {
             let output = output.clone();
             std::thread::Builder::new()
-                .name("ferrite-browser-log".into())
+                .name("whyz-browser-log".into())
                 .spawn(move || read_output(stderr, &output))
                 .context("Start browser log reader")?;
         }
@@ -971,10 +968,10 @@ mod tests {
             directory.unwrap().set_modified(old).unwrap();
             path
         };
-        let stale = make("ferrite-browser-stale", true);
-        let foreign = make("ferrite-browser-unmarked", false);
+        let stale = make("whyz-browser-stale", true);
+        let foreign = make("whyz-browser-unmarked", false);
         let other = make("other-app", true);
-        let fresh = root.path().join("ferrite-browser-fresh");
+        let fresh = root.path().join("whyz-browser-fresh");
         std::fs::create_dir(&fresh).unwrap();
         std::fs::write(fresh.join(PROFILE_MARKER), b"x").unwrap();
         sweep_stale_profiles(root.path());

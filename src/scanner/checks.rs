@@ -3805,11 +3805,11 @@ pub fn active_plan_with_stats(base: &Exchange, settings: &ScanSettings) -> anyho
             }
         }
         for (id,payload,matcher) in [
-            ("header-injection",format!("\r\nX-Ferrite-{marker}: {marker}"),Matcher::Header(marker.clone())),
-            ("open-redirect",format!("https://{marker}.invalid/ferrite"),Matcher::Redirect(format!("{marker}.invalid"))),
-            ("open-redirect",format!("http://{marker}.invalid/ferrite"),Matcher::Redirect(format!("{marker}.invalid"))),
-            ("open-redirect",format!("//{marker}.invalid/ferrite"),Matcher::Redirect(format!("{marker}.invalid"))),
-            ("open-redirect",format!("https://target.example@{marker}.invalid/ferrite"),Matcher::Redirect(format!("{marker}.invalid"))),
+            ("header-injection",format!("\r\nX-Whyz-{marker}: {marker}"),Matcher::Header(marker.clone())),
+            ("open-redirect",format!("https://{marker}.invalid/whyz"),Matcher::Redirect(format!("{marker}.invalid"))),
+            ("open-redirect",format!("http://{marker}.invalid/whyz"),Matcher::Redirect(format!("{marker}.invalid"))),
+            ("open-redirect",format!("//{marker}.invalid/whyz"),Matcher::Redirect(format!("{marker}.invalid"))),
+            ("open-redirect",format!("https://target.example@{marker}.invalid/whyz"),Matcher::Redirect(format!("{marker}.invalid"))),
             ("path-traversal","../../../../../../../../etc/passwd".into(),Matcher::Contains{value:"file:passwd".into(),absent:String::new()}),
             ("path-traversal","../../../../../../../../etc/hosts".into(),Matcher::Contains{value:"file:hosts".into(),absent:String::new()}),
             ("path-traversal","../../../../../../../../proc/self/environ".into(),Matcher::Contains{value:"file:environ".into(),absent:String::new()}),
@@ -3827,30 +3827,30 @@ pub fn active_plan_with_stats(base: &Exchange, settings: &ScanSettings) -> anyho
             ("template-injection",format!("fer{marker}{{=719*733}}end{marker}"),Matcher::Contains{value:format!("fer{marker}527027end{marker}"),absent:format!("fer{marker}{{=719*733}}end{marker}")}),
             ("template-injection",format!("fer{marker}@(719*733)end{marker}"),Matcher::Contains{value:format!("fer{marker}527027end{marker}"),absent:format!("fer{marker}@(719*733)end{marker}")}),
             ("template-injection",format!("fer{marker}*{{719*733}}end{marker}"),Matcher::Contains{value:format!("fer{marker}527027end{marker}"),absent:format!("fer{marker}*{{719*733}}end{marker}")}),
-            ("command-injection",format!(";printf 'fer%s' 'rite{marker}';"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("command-injection",format!("|printf 'fer%s' 'rite{marker}'"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("command-injection",format!("$(printf 'fer%s' 'rite{marker}')"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("command-injection",format!("`printf 'fer%s' 'rite{marker}'`"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("command-injection",format!("&&printf 'fer%s' 'rite{marker}'&&"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("command-injection",format!("&set a=fer&set b=rite{marker}&call echo %a%%b%&"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("command-injection",format!("&powershell -c \"Write-Output ('fer'+'rite{marker}')\"&"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
+            ("command-injection",format!(";printf 'fer%s' 'rite{marker}';"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("command-injection",format!("|printf 'fer%s' 'rite{marker}'"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("command-injection",format!("$(printf 'fer%s' 'rite{marker}')"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("command-injection",format!("`printf 'fer%s' 'rite{marker}'`"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("command-injection",format!("&&printf 'fer%s' 'rite{marker}'&&"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("command-injection",format!("&set a=fer&set b=rite{marker}&call echo %a%%b%&"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("command-injection",format!("&powershell -c \"Write-Output ('fer'+'rite{marker}')\"&"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
             ("file-uri","file:///etc/passwd".into(),Matcher::Contains{value:"file:passwd".into(),absent:String::new()}),
             ("file-uri","file:///etc/hosts".into(),Matcher::Contains{value:"file:hosts".into(),absent:String::new()}),
             ("file-uri","file:///c:/windows/win.ini".into(),Matcher::Contains{value:"file:winini".into(),absent:String::new()}),
             ("ssrf-inline","http://169.254.169.254/latest/meta-data/identity-credentials/ec2/security-credentials/ec2-instance".into(),Matcher::Contains{value:"metadata:credentials".into(),absent:String::new()}),
             ("ssrf-inline","http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token".into(),Matcher::Contains{value:"cloud:token".into(),absent:String::new()}),
             ("ssrf-inline","http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/".into(),Matcher::Contains{value:"cloud:token".into(),absent:String::new()}),
-            ("ssi-injection",format!("<!--#exec cmd=\"printf 'fer%s' 'rite{marker}'\" -->"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("ssi-injection",format!("<!--#exec cmd=\"perl -e 'print qq(fer),qq(rite{marker})'\" -->"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("';print('fer'.'rite{marker}');$f='"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("';print('fer'+'rite{marker}');#"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("' + ('fer'+'rite{marker}') + '"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("';echo 'fer'.'rite{marker}';//"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("${{'fer'+'rite{marker}'}}"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("#{{'fer'+'rite{marker}'}}"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("';Response.Write(\"fer\"&\"rite{marker}\")'"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("';print 'fer'.'rite{marker}';#"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
-            ("code-injection",format!("';puts 'fer'+'rite{marker}';#"),Matcher::Contains{value:format!("ferrite{marker}"),absent:String::new()}),
+            ("ssi-injection",format!("<!--#exec cmd=\"printf 'fer%s' 'rite{marker}'\" -->"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("ssi-injection",format!("<!--#exec cmd=\"perl -e 'print qq(fer),qq(rite{marker})'\" -->"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("';print('fer'.'rite{marker}');$f='"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("';print('fer'+'rite{marker}');#"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("' + ('fer'+'rite{marker}') + '"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("';echo 'fer'.'rite{marker}';//"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("${{'fer'+'rite{marker}'}}"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("#{{'fer'+'rite{marker}'}}"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("';Response.Write(\"fer\"&\"rite{marker}\")'"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("';print 'fer'.'rite{marker}';#"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
+            ("code-injection",format!("';puts 'fer'+'rite{marker}';#"),Matcher::Contains{value:format!("whyz{marker}"),absent:String::new()}),
         ]{at(id,&payload,matcher)?;}
         for (family, template) in [
             ("code-php-time", "';sleep({seconds});$f='"),
@@ -4011,7 +4011,7 @@ pub fn active_plan_with_stats(base: &Exchange, settings: &ScanSettings) -> anyho
     let target = origin_target(&trace, &base.destination)?;
     trace.start = format!("TRACE {target} HTTP/1.1");
     trace.body.clear();
-    trace.set("X-Ferrite-Probe", marker.clone());
+    trace.set("X-Whyz-Probe", marker.clone());
     trace.normalize_length();
     add(
         "trace",
@@ -4120,7 +4120,7 @@ pub fn active_plan_with_stats(base: &Exchange, settings: &ScanSettings) -> anyho
             origin_target(&request, &base.destination)?
         );
         graphql.set("Content-Type", "application/json".into());
-        graphql.body=br#"{"query":"query FerriteIntrospection { __schema { queryType { name } types { name kind } } }"}"#.to_vec();
+        graphql.body=br#"{"query":"query WhyzIntrospection { __schema { queryType { name } types { name kind } } }"}"#.to_vec();
         graphql.normalize_length();
         add(
             "graphql-introspection",
@@ -4180,9 +4180,9 @@ pub fn active_plan_with_stats(base: &Exchange, settings: &ScanSettings) -> anyho
                 ),
             ] {
                 let declaration = if id == "xml-entity" {
-                    format!("<!DOCTYPE {root} [<!ENTITY ferrite \"{entity}\">]>")
+                    format!("<!DOCTYPE {root} [<!ENTITY whyz \"{entity}\">]>")
                 } else {
-                    format!("<!DOCTYPE {root} [<!ENTITY ferrite {entity}>]>")
+                    format!("<!DOCTYPE {root} [<!ENTITY whyz {entity}>]>")
                 };
                 let trimmed = body.trim_start();
                 let prefix = if trimmed.starts_with("<?xml") {
@@ -4195,7 +4195,7 @@ pub fn active_plan_with_stats(base: &Exchange, settings: &ScanSettings) -> anyho
                     let start = prefix + leaf.start() + 1;
                     let end = prefix + leaf.end() - 2;
                     let mut changed = body.to_owned();
-                    changed.replace_range(start..end, "&ferrite;");
+                    changed.replace_range(start..end, "&whyz;");
                     changed.insert_str(prefix, &declaration);
                     xml.body = changed.into_bytes();
                     xml.normalize_length();
@@ -4265,7 +4265,7 @@ pub fn active_plan_with_stats(base: &Exchange, settings: &ScanSettings) -> anyho
             );
         }
         for (positive, replacement) in [
-            (false, format!("ferrite-malformed-{marker}")),
+            (false, format!("whyz-malformed-{marker}")),
             (
                 true,
                 format!(
@@ -4436,8 +4436,8 @@ pub fn evaluate_cached(
             body.contains(marker)
                 && !old.contains(marker)
                 && !re(r"(?i)(?:<!|&lt;!|&#0*60;!|&#x0*3c;!)DOCTYPE", &body)
-                && !body.contains("&ferrite;")
-                && !body.contains("&amp;ferrite;")
+                && !body.contains("&whyz;")
+                && !body.contains("&amp;whyz;")
         }
         Matcher::Xss { token, payload } => {
             xss_html_response(&message)
@@ -4448,7 +4448,7 @@ pub fn evaluate_cached(
         Matcher::Header(marker) => message
             .headers
             .iter()
-            .any(|(k, v)| k.eq_ignore_ascii_case(&format!("X-Ferrite-{marker}")) && v == marker),
+            .any(|(k, v)| k.eq_ignore_ascii_case(&format!("X-Whyz-{marker}")) && v == marker),
         Matcher::Redirect(host) => {
             (200..400).contains(&message.status())
                 && redirect_target(&message, &body, &response.url)
@@ -4567,7 +4567,7 @@ pub fn evaluate_cached(
             message
                 .header("Content-Type")
                 .is_some_and(|v| v.to_ascii_lowercase().starts_with("message/http"))
-                && body.contains(&format!("X-Ferrite-Probe: {marker}"))
+                && body.contains(&format!("X-Whyz-Probe: {marker}"))
                 && body.starts_with("TRACE ")
         }
         Matcher::Series { .. }

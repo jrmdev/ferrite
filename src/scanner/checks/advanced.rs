@@ -412,7 +412,7 @@ fn with_cache_key(base: &Message, dest: &Destination, key: &str) -> anyhow::Resu
     let mut m = base.clone();
     let target = origin_target(base, dest)?;
     let sep = if target.contains('?') { '&' } else { '?' };
-    replace_target(&mut m, &format!("{target}{sep}__ferrite_audit={key}"));
+    replace_target(&mut m, &format!("{target}{sep}__whyz_audit={key}"));
     Ok(m)
 }
 
@@ -424,17 +424,17 @@ pub(super) fn active_plan(base: &Exchange, settings: &ScanSettings) -> anyhow::R
         for (id, payload, pattern) in [
             (
                 "ldap-injection",
-                format!("{}')(ferrite=*)", point.original),
+                format!("{}')(whyz=*)", point.original),
                 r"(?i)(InvalidSearchFilterException|LDAP: error code 87|Bad search filter|LDAPException.{0,80}(?:filter|syntax)|BadFilterException)",
             ),
             (
                 "xpath-injection",
-                format!("{}'\"]ferrite[", point.original),
+                format!("{}'\"]whyz[", point.original),
                 r"(?i)(XPathException|XPathExpressionException|Invalid XPath|XPath evaluation|XPath syntax|javax\.xml\.xpath|xmlXPathEval:)",
             ),
             (
                 "xml-injection",
-                format!("{}<ferrite-{token}>&", point.original),
+                format!("{}<whyz-{token}>&", point.original),
                 r"(?i)(SAXParseException|XMLSyntaxError|XML parsing error|not well-formed \(invalid token\)|System\.Xml\.XmlException|Premature end of data in tag)",
             ),
         ] {
@@ -490,7 +490,7 @@ pub(super) fn active_plan(base: &Exchange, settings: &ScanSettings) -> anyhow::R
             parents.push(parent.to_owned());
         }
         for parent in parents {
-            let origin = format!("{scheme}://ferrite-{token}.{parent}{suffix}");
+            let origin = format!("{scheme}://whyz-{token}.{parent}{suffix}");
             push(
                 &mut out,
                 base,
@@ -614,7 +614,7 @@ pub(super) fn active_plan(base: &Exchange, settings: &ScanSettings) -> anyhow::R
         (
             "user-agent-dependent",
             "User-Agent",
-            format!("Ferrite-Audit/{token}"),
+            format!("Whyz-Audit/{token}"),
         ),
         ("spoofable-ip", "X-Forwarded-For", "127.0.0.1".into()),
         ("spoofable-ip", "X-Real-IP", "127.0.0.1".into()),
@@ -655,7 +655,7 @@ pub(super) fn active_plan(base: &Exchange, settings: &ScanSettings) -> anyhow::R
     if matches!(request.method(), "GET" | "HEAD") {
         let mut wrong = request.clone();
         let original = origin_target(&request, &base.destination)?;
-        replace_target(&mut wrong, &format!("/ferrite-nonexistent-{token}"));
+        replace_target(&mut wrong, &format!("/whyz-nonexistent-{token}"));
         for header in ["X-Original-URL", "X-Rewrite-URL", "X-Forwarded-Prefix"] {
             for phase in 0..2 {
                 let mut m = wrong.clone();
@@ -721,7 +721,7 @@ pub(super) fn active_plan(base: &Exchange, settings: &ScanSettings) -> anyhow::R
                     replace_target(
                         &mut m,
                         &format!(
-                            "{}/ferrite-{token}-{}.css{}",
+                            "{}/whyz-{token}-{}.css{}",
                             path.trim_end_matches('/'),
                             usize::from(phase == 2),
                             query.map(|q| format!("?{q}")).unwrap_or_default()
@@ -805,8 +805,8 @@ pub(super) fn active_plan(base: &Exchange, settings: &ScanSettings) -> anyhow::R
         }
         // PUT is a separate opt-in check and always uses a unique, benign resource.
         if settings.check_enabled("put-write") {
-            let path = format!("/ferrite-audit-{token}.txt");
-            let value = format!("Ferrite benign write verification {token}");
+            let path = format!("/whyz-audit-{token}.txt");
+            let value = format!("Whyz benign write verification {token}");
             for phase in 0..3 {
                 let mut m = request.clone();
                 m.start = format!("{} {path} HTTP/1.1", ["PUT", "GET", "DELETE"][phase]);

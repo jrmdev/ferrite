@@ -1,16 +1,16 @@
 //! Model Context Protocol (MCP) support.
 //!
-//! Ferrite exposes its live engine to MCP clients through
+//! Whyz exposes its live engine to MCP clients through
 //! tools defined in [`tools`]. The protocol layer ([`server`]) uses the
 //! official `rmcp` SDK and talks to a [`server::Backend`]:
 //!
-//! - **Relay** (`ferrite mcp`): forwards tool calls over an authenticated
-//!   loopback connection ([`ipc`]) to a running Ferrite GUI, which executes
+//! - **Relay** (`whyz mcp`): forwards tool calls over an authenticated
+//!   loopback connection ([`ipc`]) to a running Whyz GUI, which executes
 //!   them against its in-memory engine and project. The relay never opens the
 //!   project database, so there is a single writer.
 //! - **Streamable HTTP**: serves project, Repeater and scoped request tools
 //!   from the GUI on a selected address, with a separate bearer token.
-//! - **Headless** (`ferrite mcp --headless`): owns the project exclusively and
+//! - **Headless** (`whyz mcp --headless`): owns the project exclusively and
 //!   executes tools in-process.
 //!
 //! MCP is opt-in. Network-producing tools are confined to the target scope,
@@ -34,7 +34,7 @@ pub enum Permission {
     /// Always refused.
     #[default]
     Deny,
-    /// Each call waits for approval in the Ferrite window.
+    /// Each call waits for approval in the Whyz window.
     Ask,
     /// Allowed without prompting (still scope-limited and rate-limited).
     Allow,
@@ -53,13 +53,13 @@ impl Permission {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct McpSettings {
-    /// Serve MCP clients from the running Ferrite window.
+    /// Serve MCP clients from the running Whyz window.
     pub enabled: bool,
     /// Expose the Streamable HTTP endpoint on this interface address.
     pub network_ip: Option<IpAddr>,
     /// TCP port for the Streamable HTTP endpoint.
     pub network_port: u16,
-    /// Sending HTTP requests through Ferrite's engine (`send_http_request`).
+    /// Sending HTTP requests through Whyz's engine (`send_http_request`).
     pub send_requests: Permission,
     /// Starting and cancelling active scans.
     pub active_scans: Permission,

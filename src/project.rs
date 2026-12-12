@@ -10,6 +10,16 @@ use std::{
 const META: TableDefinition<&str, &[u8]> = TableDefinition::new("metadata");
 const FLOWS: TableDefinition<u64, &[u8]> = TableDefinition::new("exchanges");
 
+fn require_project_extension(path: &Path) -> Result<()> {
+    ensure!(
+        path.extension()
+            .is_some_and(|extension| extension == "whyz"),
+        "Project file must end in .whyz: {}",
+        path.display()
+    );
+    Ok(())
+}
+
 fn database_builder() -> redb::Builder {
     let mut builder = Database::builder();
     // The UI also retains message bodies; avoid redb's 1 GiB default per project.
@@ -96,12 +106,14 @@ impl Project {
         }
     }
     pub fn open_existing(path: &Path) -> Result<Self> {
+        require_project_extension(path)?;
         let db = database_builder()
             .open(path)
             .with_context(|| format!("Open project {}", path.display()))?;
         Self::from_database(db, path)
     }
     pub fn create(path: &Path) -> Result<Self> {
+        require_project_extension(path)?;
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(unix)]
@@ -309,6 +321,7 @@ impl Project {
     /// Move the current in-memory project to a new disk file without replacing
     /// the surrounding engine or losing IDs already reserved by active work.
     pub fn save_to_disk(&mut self, path: &Path) -> Result<()> {
+        require_project_extension(path)?;
         ensure!(self.db.is_none(), "Project is already on disk");
         let directory = path
             .parent()

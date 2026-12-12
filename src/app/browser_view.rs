@@ -118,7 +118,7 @@ impl Workbench {
         }
     }
 
-    /// Graceful, bounded shutdown used when Ferrite exits.
+    /// Graceful, bounded shutdown used when Whyz exits.
     pub(super) fn shutdown_browser(&mut self) {
         // Dropping the process terminates anything still running and deletes
         // temporary profiles; a DevTools close first lets Chromium flush state.
@@ -193,7 +193,7 @@ impl Workbench {
             if closing {
                 self.notify("Browser", "Browser closed");
             } else if handed_off {
-                let message = "Chromium passed the launch to another running instance that uses the same profile, so it may not use Ferrite's proxy. Close that browser or use a temporary profile.";
+                let message = "Chromium passed the launch to another running instance that uses the same profile, so it may not use Whyz's proxy. Close that browser or use a temporary profile.";
                 self.alerts.push(Level::Error, "Browser", message.into());
                 self.browser.last_exit = Some(message.into());
                 self.message = message.into();
@@ -235,7 +235,7 @@ impl Workbench {
         }
     }
 
-    /// Warnings for a browser whose proxy or CA no longer matches Ferrite.
+    /// Warnings for a browser whose proxy or CA no longer matches Whyz.
     fn browser_warnings(&self) -> Vec<String> {
         let Some(process) = &self.browser.process else {
             return vec![];
@@ -294,7 +294,7 @@ impl Workbench {
             egui::Modal::new(egui::Id::new("browser-start-listener")).show(ctx, |ui| {
                 ui.heading("Start the proxy listener?");
                 ui.label(format!(
-                    "The browser routes its traffic through Ferrite. Start the listener on {address} and open the browser?"
+                    "The browser routes its traffic through Whyz. Start the listener on {address} and open the browser?"
                 ));
                 ui.horizontal(|ui| {
                     if ui.button("Start listener and open browser").clicked() {
@@ -335,7 +335,7 @@ impl Workbench {
         ui.heading("Browser");
         ui.add(
             egui::Label::new(
-                RichText::new("A dedicated browser with an isolated profile. Its traffic is routed through Ferrite; Chromium browsers also trust Ferrite's CA automatically.")
+                RichText::new("A dedicated browser with an isolated profile. Its traffic is routed through Whyz; Chromium browsers also trust Whyz's CA automatically.")
                     .weak(),
             )
             .wrap(),
@@ -420,11 +420,11 @@ impl Workbench {
         let Some(devtools) = devtools else {
             ui.weak(if self.browser.process.is_some() {
                 if self.browser.process.as_ref().is_some_and(|p| browser::is_firefox(p.executable())) {
-                    "Firefox is running through Ferrite. Import Ferrite's CA in Firefox to inspect HTTPS traffic without certificate errors. Tab controls are available for Chromium browsers."
+                    "Firefox is running through Whyz. Import Whyz's CA in Firefox to inspect HTTPS traffic without certificate errors. Tab controls are available for Chromium browsers."
                 } else if self.preferences.browser().devtools {
                     "Waiting for the browser's DevTools endpoint…"
                 } else {
-                    "Enable DevTools controls in Browser settings to navigate from Ferrite. Use the browser window directly meanwhile."
+                    "Enable DevTools controls in Browser settings to navigate from Whyz. Use the browser window directly meanwhile."
                 }
             } else {
                 "Open the browser to list and navigate its tabs here."
@@ -618,7 +618,7 @@ impl Workbench {
                 ui.label("Proxy");
                 ui.add(
                     egui::TextEdit::singleline(&mut draft.custom_proxy)
-                        .hint_text("Active Ferrite listener")
+                        .hint_text("Active Whyz listener")
                         .desired_width(220.0),
                 )
                 .on_hover_text("Leave empty to follow the running listener, or enter host:port");
@@ -642,7 +642,7 @@ impl Workbench {
                     if !firefox_selected {
                         ui.checkbox(
                             &mut draft.devtools,
-                            "DevTools controls from Ferrite (random loopback port)",
+                            "DevTools controls from Whyz (random loopback port)",
                         );
                         ui.checkbox(
                             &mut draft.quiet,
@@ -710,12 +710,12 @@ impl Workbench {
             .unwrap_or_default();
         if firefox_selected {
             ui.add(egui::Label::new(RichText::new(
-                "Firefox: import Ferrite's CA in Firefox Settings → Privacy & Security → Certificates → View Certificates → Authorities. This is required for HTTPS interception and affects this Firefox profile only."
+                "Firefox: import Whyz's CA in Firefox Settings → Privacy & Security → Certificates → View Certificates → Authorities. This is required for HTTPS interception and affects this Firefox profile only."
             ).weak()).wrap());
         } else {
             ui.add(
                 egui::Label::new(RichText::new(format!(
-                    "HTTPS trust: the browser accepts only certificates issued by Ferrite's current CA (public key pin {pin}), using Chromium's --ignore-certificate-errors-spki-list with the isolated profile. The operating system trust store is not changed and other browsers are unaffected."
+                    "HTTPS trust: the browser accepts only certificates issued by Whyz's current CA (public key pin {pin}), using Chromium's --ignore-certificate-errors-spki-list with the isolated profile. The operating system trust store is not changed and other browsers are unaffected."
                 )).weak())
                 .wrap(),
             );

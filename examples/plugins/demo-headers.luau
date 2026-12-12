@@ -13,11 +13,11 @@ local function add_demo_header(event)
 
     local headers = {}
     for _, header in ipairs(event.message.headers) do
-        if string.lower(header[1]) ~= "x-ferrite-demo" then
+        if string.lower(header[1]) ~= "x-whyz-demo" then
             table.insert(headers, header)
         end
     end
-    table.insert(headers, { "X-Ferrite-Demo", "luau" })
+    table.insert(headers, { "X-Whyz-Demo", "luau" })
     return { headers = headers }
 end
 

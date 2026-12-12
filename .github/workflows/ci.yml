@@ -14,11 +14,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: target/release/ferrite
+            artifact: target/release/whyz
           - os: windows-latest
-            artifact: target/x86_64-pc-windows-msvc/release/ferrite.exe
+            artifact: target/x86_64-pc-windows-msvc/release/whyz.exe
           - os: macos-latest
-            artifact: target/release/ferrite
+            artifact: target/release/whyz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
       - uses: actions/upload-artifact@v4
         with:
-          name: ferrite-${{ runner.os }}
+          name: whyz-${{ runner.os }}
           path: ${{ matrix.artifact }}
 
   release:
@@ -57,9 +57,9 @@ jobs:
       - name: Prepare release binaries
         run: |
           mkdir release-files
-          cp release-artifacts/ferrite-Linux/ferrite release-files/ferrite-linux
-          cp release-artifacts/ferrite-Windows/ferrite.exe release-files/ferrite-windows.exe
-          cp release-artifacts/ferrite-macOS/ferrite release-files/ferrite-macos
+          cp release-artifacts/whyz-Linux/whyz release-files/whyz-linux
+          cp release-artifacts/whyz-Windows/whyz.exe release-files/whyz-windows.exe
+          cp release-artifacts/whyz-macOS/whyz release-files/whyz-macos
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:

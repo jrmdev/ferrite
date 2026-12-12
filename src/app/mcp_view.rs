@@ -183,7 +183,7 @@ impl Workbench {
                     });
             }
             ui.weak(match approval.capability {
-                Capability::SendRequests => "The request is in scope and goes through Ferrite's engine; it will appear in History as MCP.",
+                Capability::SendRequests => "The request is in scope and goes through Whyz's engine; it will appear in History as MCP.",
                 Capability::ActiveScans => "Active scans send many probes to in-scope targets using the project's scanner settings.",
             });
             if remaining > 1 {
@@ -199,7 +199,7 @@ impl Workbench {
                 }
                 if ui
                     .button("Allow for this session")
-                    .on_hover_text("Allow this capability without asking until MCP is disabled or Ferrite exits")
+                    .on_hover_text("Allow this capability without asking until MCP is disabled or Whyz exits")
                     .clicked()
                 {
                     self.mcp.decide(approval.id, Decision::AllowSession);
@@ -214,7 +214,7 @@ impl Workbench {
     pub(super) fn mcp_page(&mut self, ui: &mut egui::Ui) {
         ui.heading("MCP server");
         ui.add(
-            egui::Label::new(RichText::new("Lets MCP clients, agents and harnesses read this project and send in-scope requests through Ferrite. Captured traffic is returned to the client, which may forward it to a model provider.").weak())
+            egui::Label::new(RichText::new("Lets MCP clients, agents and harnesses read this project and send in-scope requests through Whyz. Captured traffic is returned to the client, which may forward it to a model provider.").weak())
                 .wrap(),
         );
         ui.add_space(6.0);
@@ -315,7 +315,7 @@ impl Workbench {
         let clients = self.mcp.clients();
         if clients.is_empty() {
             ui.weak(if self.mcp_view.server.is_some() {
-                "No clients connected. Clients connect when your MCP client starts its Ferrite server."
+                "No clients connected. Clients connect when your MCP client starts its Whyz server."
             } else {
                 "Enable the MCP server to accept clients."
             });
@@ -350,7 +350,7 @@ impl Workbench {
         let draft = self.mcp_view.draft.get_or_insert_with(|| saved.clone());
         egui::Grid::new("mcp-permissions").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             for (label, value, hint) in [
-                ("Send HTTP requests", &mut draft.send_requests, "send_http_request: in-scope requests through Ferrite's engine"),
+                ("Send HTTP requests", &mut draft.send_requests, "send_http_request: in-scope requests through Whyz's engine"),
                 ("Active scans", &mut draft.active_scans, "start_active_scan (stdio) and cancel_scan, using the project's scanner settings"),
             ] {
                 ui.label(label).on_hover_text(hint);
@@ -371,7 +371,7 @@ impl Workbench {
             ui.end_row();
             ui.label("Credentials");
             ui.checkbox(&mut draft.include_credentials, "Return Cookie, Authorization and similar header values")
-                .on_hover_text("When off, values appear as [REDACTED]; clients can still resend requests and Ferrite restores the originals locally.");
+                .on_hover_text("When off, values appear as [REDACTED]; clients can still resend requests and Whyz restores the originals locally.");
             ui.end_row();
         });
         let draft = draft.clone();
@@ -457,20 +457,20 @@ impl Workbench {
         }
         let exe = std::env::current_exe()
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| "ferrite".into());
+            .unwrap_or_else(|_| "whyz".into());
         let config = match setup {
             Setup::Local => serde_json::json!({
-                "mcpServers": {"ferrite": {"command": exe, "args": ["mcp"]}}
+                "mcpServers": {"whyz": {"command": exe, "args": ["mcp"]}}
             }),
             Setup::Ssh => {
                 // Windows SSH servers may use cmd or PowerShell; their quoting differs.
                 let command = if cfg!(windows) {
-                    "REMOTE_FERRITE_COMMAND mcp".to_owned()
+                    "REMOTE_WHYZ_COMMAND mcp".to_owned()
                 } else {
                     format!("{} mcp", quote_posix_shell(&exe))
                 };
                 serde_json::json!({
-                    "mcpServers": {"ferrite": {"command": "ssh", "args": ["-T", "-o", "BatchMode=yes", "USER@FERRITE_HOST", command]}}
+                    "mcpServers": {"whyz": {"command": "ssh", "args": ["-T", "-o", "BatchMode=yes", "USER@WHYZ_HOST", command]}}
                 })
             }
             Setup::Choose | Setup::Network => unreachable!(),
@@ -478,10 +478,10 @@ impl Workbench {
         let json = serde_json::to_string_pretty(&config).unwrap_or_default();
         ui.label("1. Keep this window open with the MCP server enabled.");
         if setup == Setup::Ssh {
-            ui.label("2. On the agent's machine, configure SSH access to this machine with non-interactive authentication and a trusted host key. Use the same user account that runs Ferrite.");
-            ui.label("3. Add this stdio MCP server to the agent's client. Replace USER@FERRITE_HOST with the SSH username and address of this machine:");
+            ui.label("2. On the agent's machine, configure SSH access to this machine with non-interactive authentication and a trusted host key. Use the same user account that runs Whyz.");
+            ui.label("3. Add this stdio MCP server to the agent's client. Replace USER@WHYZ_HOST with the SSH username and address of this machine:");
             if cfg!(windows) {
-                ui.weak("Replace REMOTE_FERRITE_COMMAND with the full Ferrite executable path, quoted for the SSH server's configured shell.");
+                ui.weak("Replace REMOTE_WHYZ_COMMAND with the full Whyz executable path, quoted for the SSH server's configured shell.");
             }
         } else {
             ui.label("2. Add a stdio MCP server to your client using this example configuration:");
@@ -494,14 +494,14 @@ impl Workbench {
         });
         ui.weak("Configuration formats and file locations vary by client.");
         if setup == Setup::Ssh {
-            ui.weak("SSH must be installed on the agent's machine and enabled on the Ferrite machine. The SSH login must use the same Ferrite configuration directory as the window.");
+            ui.weak("SSH must be installed on the agent's machine and enabled on the Whyz machine. The SSH login must use the same Whyz configuration directory as the window.");
         }
         ui.label(if setup == Setup::Ssh {
-            "4. Start or reconnect your client and use Ferrite's MCP tools."
+            "4. Start or reconnect your client and use Whyz's MCP tools."
         } else {
-            "3. Start or reconnect your client and use Ferrite's MCP tools."
+            "3. Start or reconnect your client and use Whyz's MCP tools."
         });
-        ui.weak("Without this window, `ferrite mcp --headless --project FILE` serves a project directly (see ferrite mcp --help).");
+        ui.weak("Without this window, `whyz mcp --headless --project FILE` serves a project directly (see whyz mcp --help).");
     }
 
     fn mcp_network_setup(&self, ui: &mut egui::Ui) {
@@ -512,22 +512,24 @@ impl Workbench {
         let address = server.address();
         let wildcard = address.ip().is_unspecified();
         let url = if wildcard {
-            format!("http://FERRITE_IPV4:{}/mcp", address.port())
+            format!("http://WHYZ_IPV4:{}/mcp", address.port())
         } else {
             server.url()
         };
         let config = serde_json::json!({
-            "mcpServers": {"ferrite": {
+            "mcpServers": {"whyz": {
                 "type": "http",
                 "url": url,
                 "headers": {"Authorization": "Bearer YOUR_TOKEN"}
             }}
         });
         let json = serde_json::to_string_pretty(&config).unwrap_or_default();
-        ui.label("1. Keep Ferrite open. Use an encrypted private network or an HTTPS reverse proxy to protect the token and project data.");
+        ui.label("1. Keep Whyz open. Use an encrypted private network or an HTTPS reverse proxy to protect the token and project data.");
         ui.label("2. Add a Streamable HTTP server in your MCP client using this URL and Authorization header. Replace YOUR_TOKEN with the copied token.");
         if wildcard {
-            ui.label("Replace FERRITE_IPV4 with an IPv4 address of this machine that the agent can reach.");
+            ui.label(
+                "Replace WHYZ_IPV4 with an IPv4 address of this machine that the agent can reach.",
+            );
         }
         ui.add(egui::Label::new(RichText::new(&json).monospace()));
         ui.horizontal(|ui| {
@@ -542,7 +544,7 @@ impl Workbench {
             }
         });
         ui.label("3. Start or reconnect the client. Network clients can inspect the project, use Repeater and send in-scope requests according to the Send HTTP requests permission.");
-        ui.weak("Configuration formats vary by client. Ferrite issues a new bearer token when the listener restarts.");
+        ui.weak("Configuration formats vary by client. Whyz issues a new bearer token when the listener restarts.");
     }
 
     fn mcp_audit(&mut self, ui: &mut egui::Ui) {
@@ -628,8 +630,8 @@ mod tests {
     #[test]
     fn ssh_command_quotes_spaces_and_apostrophes() {
         assert_eq!(
-            quote_posix_shell("/home/a user's/ferrite"),
-            "'/home/a user'\\''s/ferrite'"
+            quote_posix_shell("/home/a user's/whyz"),
+            "'/home/a user'\\''s/whyz'"
         );
     }
 }

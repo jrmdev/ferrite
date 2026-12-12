@@ -5,7 +5,7 @@ The GUI and headless CLI share a single engine. Proxy connections, Repeater send
 ```mermaid
 flowchart LR
     MB[Managed Chromium] -- proxy + CA pin --> L
-    AI[MCP client] -- stdio --> MR[ferrite mcp relay]
+    AI[MCP client] -- stdio --> MR[whyz mcp relay]
     MR -- loopback + token --> MH[MCP host]
     MH --> E
     MH --> P
@@ -30,7 +30,7 @@ flowchart LR
     P --> U[History / search / site map]
 ```
 
-The diagram describes Ferrite's implementation, not recovered Burp internals.
+The diagram describes Whyz's implementation, not recovered Burp internals.
 
 ## Module boundaries
 
@@ -52,7 +52,7 @@ The diagram describes Ferrite's implementation, not recovered Burp internals.
 | decoder | Pure byte transforms and chains for Decoder |
 | comparer | Line diffs with inline word/character changes and display wrapping for Comparer |
 | app | Native UI, separate Intercept/History/Alerts pages, listener controls in Proxy, compact data views and asynchronous work dispatch; Browser, MCP, Decoder and Comparer pages; editor syntax highlighting and find |
-| main | CLI, public CA export, native/headless startup, `ferrite mcp` relay and headless MCP server |
+| main | CLI, public CA export, native/headless startup, `whyz mcp` relay and headless MCP server |
 
 ## Message pipeline
 
@@ -74,7 +74,7 @@ History selection tracks exchange IDs and an anchor rather than row indexes. Ctr
 
 History display filters live in the workspace with serde defaults for older projects. Filtering compiles search once per view update and operates on stored exchanges; it never changes recording or networking. History and Target/Intruder search controls have separate state.
 
-A project has `metadata` and `exchanges` tables, plus `websocket_*`, `scanner_*`, `mcp_audit` and `exchange_annotations` tables created on open; older Ferrite versions ignore tables they do not know, and new fields in the workspace JSON have serde defaults. Metadata includes schema 1, serialized workspace/settings, and a PKCS#8 project CA signing key. Exchanges contain the normalized request and response bytes, service, canonical URL, tool, timestamp, duration, status, and error.
+A project has `metadata` and `exchanges` tables, plus `websocket_*`, `scanner_*`, `mcp_audit` and `exchange_annotations` tables created on open; older Whyz versions ignore tables they do not know, and new fields in the workspace JSON have serde defaults. Metadata includes schema 1, serialized workspace/settings, and a PKCS#8 project CA signing key. Exchanges contain the normalized request and response bytes, service, canonical URL, tool, timestamp, duration, status, and error.
 
 A completed exchange commits before its completion counter changes. Failed upstream requests are also recorded. A process interrupted during an active exchange can leave an ID gap and no final row for that exchange. Pending interception decisions are not resumed after restart, and opening a project never starts network tasks automatically.
 
@@ -82,17 +82,17 @@ Save As refuses an existing file and copies completed history and metadata to a 
 
 ## Managed browser
 
-The browser is an external process, not an embedded viewport (see [BROWSER.md](BROWSER.md) for the evaluation). Ferrite launches it with `--proxy-server` pointing at the active listener (wildcard binds map to loopback), `--proxy-bypass-list=<-loopback>`, `--disable-quic`, an isolated `--user-data-dir`, and `--ignore-certificate-errors-spki-list` carrying the SHA-256 of the CA's SubjectPublicKeyInfo, extracted from the CA certificate DER. Chromium accepts that pin only with a dedicated profile, so trust never leaves the process and the CA private key never leaves Ferrite. Switches that could bypass the proxy, reuse a profile or disable validation are reserved and rejected in user arguments; `--disable-features` lists are merged because Chromium honours only the last one.
+The browser is an external process, not an embedded viewport (see [BROWSER.md](BROWSER.md) for the evaluation). Whyz launches it with `--proxy-server` pointing at the active listener (wildcard binds map to loopback), `--proxy-bypass-list=<-loopback>`, `--disable-quic`, an isolated `--user-data-dir`, and `--ignore-certificate-errors-spki-list` carrying the SHA-256 of the CA's SubjectPublicKeyInfo, extracted from the CA certificate DER. Chromium accepts that pin only with a dedicated profile, so trust never leaves the process and the CA private key never leaves Whyz. Switches that could bypass the proxy, reuse a profile or disable validation are reserved and rejected in user arguments; `--disable-features` lists are merged because Chromium honours only the last one.
 
-Persistent profiles are adopted only when empty or marked by Ferrite, and reset refuses unmarked directories or live singleton locks. Temporary profiles are `TempDir`s removed after exit; stale ones left by a killed Ferrite are swept on the next launch. Standard error is drained by a thread into a bounded ring that also yields the DevTools URL. Close sends DevTools `Browser.close` and escalates to termination after five seconds; Linux sets `PR_SET_PDEATHSIG` so the browser exits with Ferrite. The UI compares the browser's proxy and CA pin with the current listener and CA and offers a restart when they diverge.
+Persistent profiles are adopted only when empty or marked by Whyz, and reset refuses unmarked directories or live singleton locks. Temporary profiles are `TempDir`s removed after exit; stale ones left by a killed Whyz are swept on the next launch. Standard error is drained by a thread into a bounded ring that also yields the DevTools URL. Close sends DevTools `Browser.close` and escalates to termination after five seconds; Linux sets `PR_SET_PDEATHSIG` so the browser exits with Whyz. The UI compares the browser's proxy and CA pin with the current listener and CA and offers a restart when they diverge.
 
 ## MCP server
 
-`ferrite mcp` speaks MCP over stdio using the official `rmcp` SDK and forwards `tools/call` to the running window over a newline-delimited JSON bridge on a random `127.0.0.1` port. The window writes the address and a 256-bit token to `mcp-endpoint.json` in the configuration directory (`0600` on Unix); the relay must present the token, compared in constant time. The relay reconnects on each call if needed and returns clear tool errors while Ferrite is closed. A cancelled MCP request drops the relay future, which sends a cancel message that aborts the task in Ferrite.
+`whyz mcp` speaks MCP over stdio using the official `rmcp` SDK and forwards `tools/call` to the running window over a newline-delimited JSON bridge on a random `127.0.0.1` port. The window writes the address and a 256-bit token to `mcp-endpoint.json` in the configuration directory (`0600` on Unix); the relay must present the token, compared in constant time. The relay reconnects on each call if needed and returns clear tool errors while Whyz is closed. A cancelled MCP request drops the relay future, which sends a cancel message that aborts the task in Whyz.
 
 The host holds the current engine (updated on project switches), the MCP settings, pending approvals (one-shot channels with a two-minute timeout), session grants, connected clients, a sliding-window rate limiter and a concurrency semaphore. Tool reads use `Project::history_reader`, which shares the redb handle (MVCC read transactions) or a snapshot of `Arc<Exchange>` values, so scans run on blocking threads without holding the project lock. Scans are bounded per call and paged with cursors. Messages are returned as byte-faithful chunks: UTF-8 when printable, otherwise base64, with offsets for paging.
 
-`send_http_request` resolves the effective URL from the destination and origin-form target (rejecting mismatched absolute forms), checks scope, asks for permission, takes a rate/concurrency permit and calls `Engine::execute_in_scope`, which enforces scope inside the engine with the same settings snapshot as the send. Credential header values are redacted in results and restored server-side from a base exchange or Repeater tab. Every call is appended to the project's `mcp_audit` table. Headless mode (`ferrite mcp --headless`) runs the same tools in-process with exclusive project ownership guaranteed by redb's file lock; approvals are unavailable, so permissions come from flags.
+`send_http_request` resolves the effective URL from the destination and origin-form target (rejecting mismatched absolute forms), checks scope, asks for permission, takes a rate/concurrency permit and calls `Engine::execute_in_scope`, which enforces scope inside the engine with the same settings snapshot as the send. Credential header values are redacted in results and restored server-side from a base exchange or Repeater tab. Every call is appended to the project's `mcp_audit` table. Headless mode (`whyz mcp --headless`) runs the same tools in-process with exclusive project ownership guaranteed by redb's file lock; approvals are unavailable, so permissions come from flags.
 
 ## Repeater tabs and annotations
 

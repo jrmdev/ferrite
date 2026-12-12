@@ -972,7 +972,7 @@ impl Workbench {
             let path = match action {
                 FileAction::OpenProject => rfd::FileDialog::new()
                     .set_title("Open project")
-                    .add_filter("Ferrite project", &["ferrite"])
+                    .add_filter("Whyz project", &["whyz"])
                     .pick_file(),
                 FileAction::NewProject | FileAction::SaveProject => rfd::FileDialog::new()
                     .set_title(if matches!(action, FileAction::NewProject) {
@@ -980,13 +980,13 @@ impl Workbench {
                     } else {
                         "Save project"
                     })
-                    .add_filter("Ferrite project", &["ferrite"])
-                    .set_file_name("project.ferrite")
+                    .add_filter("Whyz project", &["whyz"])
+                    .set_file_name("project.whyz")
                     .save_file(),
                 FileAction::ExportCertificate => rfd::FileDialog::new()
                     .set_title("Export public CA certificate")
                     .add_filter("PEM certificate", &["pem"])
-                    .set_file_name("ferrite-ca.pem")
+                    .set_file_name("whyz-ca.pem")
                     .save_file(),
                 FileAction::LoadPayloadSet(index) => rfd::FileDialog::new()
                     .set_title(format!("Load payload set {}", index + 1))
@@ -2746,7 +2746,7 @@ impl eframe::App for Workbench {
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("FERRITE")
+                    RichText::new("WHYZ")
                         .size(22.0)
                         .color(if ui.visuals().dark_mode {
                             Color32::from_rgb(85, 205, 190)
@@ -2922,7 +2922,7 @@ mod layout_tests {
     #[test]
     fn opening_project_paints_loading_before_activating_history() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("recording.ferrite");
+        let path = dir.path().join("recording.whyz");
         let mut project = Project::create(&path).unwrap();
         let mut flow = editor_context::repeater(&project.workspace.repeater[0]).unwrap();
         flow.id = project.allocate_id();
@@ -2962,7 +2962,7 @@ mod layout_tests {
     #[test]
     fn failed_project_open_preserves_current_project_and_allows_retry() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("recording.ferrite");
+        let path = dir.path().join("recording.whyz");
         std::fs::write(&path, b"invalid project").unwrap();
         let mut app = test_workbench(dir.path());
         let current = app.engine.clone();
@@ -3018,7 +3018,7 @@ mod layout_tests {
     #[test]
     fn selected_save_file_becomes_active_project() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("assessment.ferrite");
+        let path = dir.path().join("assessment.whyz");
         let project = Project::temporary();
         let preferences =
             Preferences::load_at(&dir.path().join("settings.json"), &project).unwrap();
@@ -3057,7 +3057,7 @@ mod layout_tests {
     #[test]
     fn save_dialog_can_replace_an_existing_project() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("existing.ferrite");
+        let path = dir.path().join("existing.whyz");
         drop(Project::create(&path).unwrap());
         let mut project = Project::temporary();
         project.workspace.name = "Replacement".into();
@@ -3444,7 +3444,7 @@ mod layout_tests {
     #[test]
     fn switch_confirmation_cancel_and_save_temporary_project() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("saved.ferrite");
+        let path = dir.path().join("saved.whyz");
         let ctx = egui::Context::default();
         let mut app = test_workbench(dir.path());
         app.engine.project.lock().unwrap().workspace.name = "Original".into();
@@ -3492,7 +3492,7 @@ mod layout_tests {
     #[test]
     fn save_choice_on_disk_saves_and_switches_projects() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("active.ferrite");
+        let path = dir.path().join("active.whyz");
         let ctx = egui::Context::default();
         let mut app = test_workbench(dir.path());
         app.complete_file_action(FileAction::SaveProject, path.clone());
